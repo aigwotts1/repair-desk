@@ -1,0 +1,28 @@
+# Repair Desk
+
+Repair Desk is a planned full-stack app for reporting and coordinating maintenance in a single apartment building. When several residents report the same leak, the building manager can coordinate one repair while each resident keeps their own report and can see the shared repair status.
+
+## What it will do
+
+| Who | What they can do |
+| --- | --- |
+| Resident | Report a problem with a location, description, and optional photo. Follow the repair from their report and flag that the problem has returned. |
+| Building manager | Review reports, link reports about the same problem to one incident, assign a technician, and see which repairs are overdue. |
+| Technician | View assigned incidents, accept work, and record what was repaired with an optional photo. |
+
+A **report** is a resident's record of the problem. An **incident** is the shared record of the work. Linking reports preserves each original report. Residents can see the repair status from their own report while other residents' contact details, descriptions, and report photos stay private. Reopening an incident adds a timeline entry and preserves the previous repair.
+
+## Demo for the first release
+
+1. Three residents independently report a leak near the same stairwell.
+2. The manager links their reports to one incident and assigns a technician.
+3. The technician accepts the job and records the repair. All three residents see the updated status on their own reports.
+4. A resident reports that the leak has returned. The incident reopens and the timeline still shows the earlier repair.
+
+The release will include a seeded building and demo accounts so reviewers can repeat this workflow. Automated checks will cover access to private reports, preservation of original reports when they are linked, and preservation of repair history on reopening. An automated overdue check will flag assigned work that passes its due date.
+
+## Project status
+
+Scope defined. The app, demo data, and runnable release are planned.
+
+Repair Desk is being built as a solo entry for the Build with Codex 1-Month Build Challenge. The submission will include this repository's commit history, [AGENTS.md](AGENTS.md), a runnable release or live demo, and a Codex Evidence Pack. The pack will map the official lifecycle stages to actual work and record model and reasoning-effort choices with verification results.
