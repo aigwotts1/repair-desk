@@ -1,0 +1,213 @@
+"""Local Repair Desk prototype with synthetic demo accounts."""
+import argparse
+from contextlib import closing
+from dataclasses import dataclass
+from html import escape
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+import secrets
+import sqlite3
+from urllib.parse import parse_qs
+
+
+@dataclass(frozen=True)
+class Account:
+    name: str
+    role: str
+
+
+ACCOUNTS = {
+    "maya": Account("Maya Rao", "resident"),
+    "dev": Account("Dev Shah", "resident"),
+    "manager": Account("Ana Lewis", "manager"),
+}
+
+PAGE_STYLE = """
+* { box-sizing: border-box; }
+body { margin: 0; background: #f3f6f3; color: #183029; font: 16px system-ui, sans-serif; }
+header { background: #153b31; color: white; padding: 20px max(24px, calc((100% - 880px)/2)); }
+header a { color: inherit; font-weight: 700; text-decoration: none; }
+main { max-width: 928px; margin: 40px auto; padding: 0 24px; }
+h1 { font-size: clamp(32px, 5vw, 52px); letter-spacing: -.04em; margin: 8px 0 24px; }
+section, article { background: white; border: 1px solid #d8e3dc; border-radius: 12px; padding: 20px; margin: 12px 0; }
+h2, h3 { margin: 0 0 12px; }
+label { display: block; font-weight: 600; margin: 12px 0; }
+input:not([type=hidden]), textarea { display: block; width: 100%; margin-top: 4px; padding: 10px; border: 1px solid #739287; border-radius: 6px; font: inherit; }
+button { background: #17634d; color: white; border: 0; border-radius: 6px; padding: 10px 16px; cursor: pointer; font: inherit; }
+nav form { display: inline-block; margin: 4px 4px 4px 0; }
+small { color: #49645a; }
+.description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.error { color: #a02121; }
+"""
+
+
+def connect(database):
+    connection = sqlite3.connect(database)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
+def create_server(database, port):
+    with closing(connect(database)) as connection, connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS reports (
+                id INTEGER PRIMARY KEY,
+                resident TEXT NOT NULL,
+                location TEXT NOT NULL,
+                description TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+    server = HTTPServer(("127.0.0.1", port), RepairDesk)
+    server.database = database
+    server.sessions = {}
+    return server
+
+
+class RepairDesk(BaseHTTPRequestHandler):
+    def session(self):
+        cookies = SimpleCookie(self.headers.get("Cookie", ""))
+        cookie = cookies.get("repair_desk")
+        token = cookie.value if cookie else ""
+        return token, self.server.sessions.get(token)
+
+    def send_page(self, content, status=200, cookie=None):
+        page = f"""<!doctype html><html lang="en"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Repair Desk</title><style>{PAGE_STYLE}</style>
+        <body><header><a href="/">Repair Desk</a></header><main>{content}</main></body></html>"""
+        data = page.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        if cookie:
+            self.send_header("Set-Cookie", f"repair_desk={cookie}; Path=/; HttpOnly; SameSite=Strict")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def redirect_home(self, cookie=None):
+        self.send_response(303)
+        self.send_header("Location", "/")
+        if cookie:
+            self.send_header("Set-Cookie", f"repair_desk={cookie}; Path=/; HttpOnly; SameSite=Strict")
+        self.end_headers()
+
+    def do_GET(self):
+        if self.path != "/":
+            self.send_error(404)
+            return
+        self.dashboard()
+
+    def dashboard(self, error="", location="", description="", status=200):
+        token, session = self.session()
+        cookie = None
+        if session is None:
+            token = cookie = secrets.token_urlsafe(32)
+            session = ("", secrets.token_urlsafe(32))
+            self.server.sessions[token] = session
+        account_id, csrf = session
+        account = ACCOUNTS.get(account_id)
+        switcher = "".join(
+            f"""<form method="post" action="/session">
+            <input type="hidden" name="csrf" value="{csrf}">
+            <button name="account" value="{key}">{value.name} · {value.role}</button></form>"""
+            for key, value in ACCOUNTS.items() if key != account_id
+        )
+        if account is None:
+            self.send_page(f"<h1>Building maintenance</h1><p>Choose a demo account.</p><nav>{switcher}</nav>", cookie=cookie)
+            return
+
+        is_resident = account.role == "resident"
+        form = ""
+        if is_resident:
+            message = f'<p class="error" role="alert">{escape(error)}</p>' if error else ""
+            form = f"""<section><h2>Report a problem</h2>{message}
+              <form method="post" action="/reports">
+                <input type="hidden" name="csrf" value="{csrf}">
+                <label>Location<input name="location" maxlength="120" required value="{escape(location)}"></label>
+                <label>Description<textarea name="description" rows="3" maxlength="2000" required>{escape(description)}</textarea></label>
+                <button type="submit">Submit report</button>
+              </form></section>"""
+
+        with closing(connect(self.server.database)) as connection:
+            if is_resident:
+                reports = connection.execute(
+                    "SELECT * FROM reports WHERE resident = ? ORDER BY id DESC", (account_id,)
+                ).fetchall()
+            else:
+                reports = connection.execute("SELECT * FROM reports ORDER BY id DESC").fetchall()
+        cards = []
+        for report in reports:
+            reporter = "" if is_resident else f" · {escape(ACCOUNTS[report['resident']].name)}"
+            cards.append(f"""<article><h3>{escape(report['location'])}</h3>
+              <small>Report #{report['id']}{reporter} · {report['created_at']} UTC</small>
+              <p class="description">{escape(report['description'])}</p></article>""")
+        heading = "My reports" if is_resident else "Building reports"
+        results = "".join(cards) or "<p>No reports yet.</p>"
+        self.send_page(f"""<p>Signed in as {account.name} · {account.role}</p><h1>{heading}</h1>
+            {form}{results}<nav aria-label="Switch demo account">{switcher}</nav>""", status)
+
+    def do_POST(self):
+        if self.path not in ("/session", "/reports"):
+            self.send_error(404)
+            return
+        size = self.headers.get("Content-Length", "")
+        if not size.isascii() or not size.isdecimal() or len(size) > 5 or int(size) > 32768:
+            self.send_error(400, "Invalid request length")
+            return
+        if self.headers.get_content_type() != "application/x-www-form-urlencoded":
+            self.send_error(415)
+            return
+        try:
+            fields = parse_qs(self.rfile.read(int(size)).decode("utf-8"), max_num_fields=10)
+        except ValueError:
+            self.send_error(400, "Invalid form")
+            return
+        token, session = self.session()
+        if session is None or not secrets.compare_digest(
+            fields.get("csrf", [""])[0].encode("utf-8"), session[1].encode("utf-8")
+        ):
+            self.send_error(403)
+            return
+        if self.path == "/session":
+            selected = fields.get("account", [""])[0]
+            if selected not in ACCOUNTS:
+                self.send_error(400, "Unknown demo account")
+                return
+            del self.server.sessions[token]
+            new_token = secrets.token_urlsafe(32)
+            self.server.sessions[new_token] = (selected, secrets.token_urlsafe(32))
+            self.redirect_home(new_token)
+            return
+        account_id = session[0]
+        account = ACCOUNTS.get(account_id)
+        if account is None or account.role != "resident":
+            self.send_error(403)
+            return
+        location = fields.get("location", [""])[0].strip()
+        description = fields.get("description", [""])[0].strip()
+        if not (0 < len(location) <= 120 and 0 < len(description) <= 2000):
+            self.dashboard("Enter a location (up to 120 characters) and a description (up to 2,000).",
+                           location, description, 422)
+            return
+        with closing(connect(self.server.database)) as connection, connection:
+            connection.execute(
+                "INSERT INTO reports (resident, location, description) VALUES (?, ?, ?)",
+                (account_id, location, description),
+            )
+        self.redirect_home()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--database", type=Path, default=Path("repair-desk.sqlite3"))
+    args = parser.parse_args()
+    with create_server(args.database, args.port) as server:
+        print(f"Repair Desk is running at http://127.0.0.1:{server.server_port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

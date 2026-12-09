@@ -1,8 +1,20 @@
 # Repair Desk
 
-Repair Desk is a planned full-stack app for reporting and coordinating maintenance in a single apartment building. When several residents report the same leak, the building manager can coordinate one repair while each resident keeps their own report and can see the shared repair status.
+Repair Desk is a full-stack prototype for reporting and coordinating maintenance in a single apartment building. When several residents report the same leak, the building manager can coordinate one repair while each resident keeps their own report and can see the shared repair status.
 
-## What it will do
+## Run the reporting prototype
+
+Use Python 3.10 or later. The prototype uses the Python standard library and stores reports in a local SQLite database.
+
+```sh
+python3 app.py
+```
+
+Open [the local demo](http://127.0.0.1:8000). Select **Maya Rao** and submit a sample report. Switch to **Dev Shah** to see a separate resident's view, then switch to **Ana Lewis** to see the building's reports. Use synthetic examples. The account switcher is for local demos and lets anyone with browser access to the demo choose any role.
+
+Run the HTTP tests with `python3 -m unittest discover -s tests`.
+
+## First-release scope
 
 | Who | What they can do |
 | --- | --- |
@@ -23,6 +35,6 @@ The release will include a seeded building and demo accounts so reviewers can re
 
 ## Project status
 
-Scope defined. The app, demo data, and runnable release are planned.
+The local prototype supports text reports and a manager queue. Incident linking, the technician workflow, photos, overdue checks, and the submission release are planned.
 
 Repair Desk is being built as a solo entry for the Build with Codex 1-Month Build Challenge. The submission will include this repository's commit history, [AGENTS.md](AGENTS.md), a runnable release or live demo, and a Codex Evidence Pack. The pack will map the official lifecycle stages to actual work and record model and reasoning-effort choices with verification results.

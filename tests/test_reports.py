@@ -1,0 +1,78 @@
+from http.cookiejar import CookieJar
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+from threading import Thread
+import unittest
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import HTTPCookieProcessor, build_opener
+
+from app import create_server
+
+
+class ReportingWorkflow(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        server = create_server(Path(folder.name) / "reports.sqlite3", 0)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        self.base = f"http://127.0.0.1:{server.server_port}"
+        self.browser = build_opener(HTTPCookieProcessor(CookieJar()))
+
+    def request(self, path="/", data=None):
+        body = urlencode(data).encode("utf-8") if data is not None else None
+        with self.browser.open(self.base + path, body, timeout=5) as response:
+            return response.read().decode("utf-8")
+
+    def csrf(self):
+        return re.search(r'name="csrf" value="([^"]+)"', self.request()).group(1)
+
+    def select_account(self, account):
+        return self.request("/session", {"account": account, "csrf": self.csrf()})
+
+    def test_resident_report_visible_to_author_and_manager_only(self):
+        self.select_account("maya")
+        page = self.request("/reports", {
+            "csrf": self.csrf(),
+            "location": "East stairwell",
+            "description": "Leak near <landing>",
+            "resident": "dev",
+        })
+        self.assertIn("Leak near &lt;landing&gt;", page)
+        self.assertNotIn("Leak near <landing>", page)
+
+        page = self.select_account("dev")
+        self.assertNotIn("East stairwell", page)
+        self.assertIn("No reports yet.", page)
+
+        page = self.select_account("manager")
+        self.assertIn("East stairwell", page)
+        self.assertIn("· Maya Rao ·", page)
+
+    def test_rejects_wrong_role_and_missing_token(self):
+        self.select_account("manager")
+        with self.assertRaises(HTTPError) as wrong_role:
+            self.request("/reports", {"csrf": self.csrf(), "location": "Hall", "description": "Leak"})
+        self.assertEqual(wrong_role.exception.code, 403)
+
+        self.select_account("maya")
+        with self.assertRaises(HTTPError) as no_token:
+            self.request("/reports", {"location": "Hall", "description": "Leak"})
+        self.assertEqual(no_token.exception.code, 403)
+        self.assertIn("No reports yet.", self.request())
+
+    def test_rejects_blank_report(self):
+        self.select_account("maya")
+        with self.assertRaises(HTTPError) as invalid:
+            self.request("/reports", {"csrf": self.csrf(), "location": " ", "description": "Leak"})
+        self.assertEqual(invalid.exception.code, 422)
+        self.assertIn("No reports yet.", self.request())
+
+
+if __name__ == "__main__":
+    unittest.main()
