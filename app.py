@@ -33,7 +33,7 @@ h1 { font-size: clamp(32px, 5vw, 52px); letter-spacing: -.04em; margin: 8px 0 24
 section, article { background: white; border: 1px solid #d8e3dc; border-radius: 12px; padding: 20px; margin: 12px 0; }
 h2, h3 { margin: 0 0 12px; }
 label { display: block; font-weight: 600; margin: 12px 0; }
-input:not([type=hidden]), textarea { display: block; width: 100%; margin-top: 4px; padding: 10px; border: 1px solid #739287; border-radius: 6px; font: inherit; }
+input:not([type=hidden]), textarea, select { display: block; width: 100%; margin-top: 4px; padding: 10px; border: 1px solid #739287; border-radius: 6px; font: inherit; }
 button { background: #17634d; color: white; border: 0; border-radius: 6px; padding: 10px 16px; cursor: pointer; font: inherit; }
 nav form { display: inline-block; margin: 4px 4px 4px 0; }
 small { color: #49645a; }
@@ -44,6 +44,7 @@ small { color: #49645a; }
 
 def connect(database):
     connection = sqlite3.connect(database)
+    connection.execute("PRAGMA foreign_keys = ON")
     connection.row_factory = sqlite3.Row
     return connection
 
@@ -57,6 +58,18 @@ def create_server(database, port):
                 location TEXT NOT NULL,
                 description TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS incidents (
+                id INTEGER PRIMARY KEY,
+                status TEXT NOT NULL DEFAULT 'Open'
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS incident_reports (
+                report_id INTEGER PRIMARY KEY REFERENCES reports(id),
+                incident_id INTEGER NOT NULL REFERENCES incidents(id)
             )
         """)
     server = HTTPServer(("127.0.0.1", port), RepairDesk)
@@ -121,9 +134,9 @@ class RepairDesk(BaseHTTPRequestHandler):
 
         is_resident = account.role == "resident"
         form = ""
+        message = f'<p class="error" role="alert">{escape(error)}</p>' if error else ""
         if is_resident:
-            message = f'<p class="error" role="alert">{escape(error)}</p>' if error else ""
-            form = f"""<section><h2>Report a problem</h2>{message}
+            form = f"""<section><h2>Report a problem</h2>
               <form method="post" action="/reports">
                 <input type="hidden" name="csrf" value="{csrf}">
                 <label>Location<input name="location" maxlength="120" required value="{escape(location)}"></label>
@@ -131,26 +144,59 @@ class RepairDesk(BaseHTTPRequestHandler):
                 <button type="submit">Submit report</button>
               </form></section>"""
 
+        query = """
+            SELECT reports.*, incidents.id AS incident_id, incidents.status AS incident_status
+            FROM reports
+            LEFT JOIN incident_reports ON reports.id = incident_reports.report_id
+            LEFT JOIN incidents ON incident_reports.incident_id = incidents.id
+        """
         with closing(connect(self.server.database)) as connection:
             if is_resident:
                 reports = connection.execute(
-                    "SELECT * FROM reports WHERE resident = ? ORDER BY id DESC", (account_id,)
+                    query + " WHERE resident = ? ORDER BY reports.id DESC", (account_id,)
                 ).fetchall()
+                options = ""
             else:
-                reports = connection.execute("SELECT * FROM reports ORDER BY id DESC").fetchall()
+                reports = connection.execute(query + " ORDER BY reports.id DESC").fetchall()
+                incidents = connection.execute("""
+                    SELECT incidents.id, incidents.status, MIN(incident_reports.report_id) AS first_report
+                    FROM incidents
+                    JOIN incident_reports ON incidents.id = incident_reports.incident_id
+                    GROUP BY incidents.id
+                    ORDER BY incidents.id DESC
+                """).fetchall()
+                options = "".join(
+                    f'<option value="{item["id"]}">Incident #{item["id"]} · '
+                    f'Report #{item["first_report"]} · {escape(item["status"])}</option>'
+                    for item in incidents
+                )
         cards = []
         for report in reports:
             reporter = "" if is_resident else f" · {escape(ACCOUNTS[report['resident']].name)}"
+            repair = "<p>Awaiting triage</p>"
+            if report["incident_id"] is not None:
+                repair = f"<p>Incident #{report['incident_id']} · {escape(report['incident_status'])}</p>"
+            elif not is_resident:
+                repair = f"""<form method="post" action="/incidents/link">
+                  <input type="hidden" name="csrf" value="{csrf}">
+                  <input type="hidden" name="report_id" value="{report['id']}">
+                  <label>Incident for report #{report['id']}
+                    <select name="incident_id">
+                      <option value="new">Create a new incident</option>{options}
+                    </select>
+                  </label>
+                  <button type="submit">Link report</button>
+                </form>"""
             cards.append(f"""<article><h3>{escape(report['location'])}</h3>
               <small>Report #{report['id']}{reporter} · {report['created_at']} UTC</small>
-              <p class="description">{escape(report['description'])}</p></article>""")
+              <p class="description">{escape(report['description'])}</p>{repair}</article>""")
         heading = "My reports" if is_resident else "Building reports"
         results = "".join(cards) or "<p>No reports yet.</p>"
         self.send_page(f"""<p>Signed in as {account.name} · {account.role}</p><h1>{heading}</h1>
-            {form}{results}<nav aria-label="Switch demo account">{switcher}</nav>""", status)
+            {message}{form}{results}<nav aria-label="Switch demo account">{switcher}</nav>""", status)
 
     def do_POST(self):
-        if self.path not in ("/session", "/reports"):
+        if self.path not in ("/session", "/reports", "/incidents/link"):
             self.send_error(404)
             return
         size = self.headers.get("Content-Length", "")
@@ -183,6 +229,12 @@ class RepairDesk(BaseHTTPRequestHandler):
             return
         account_id = session[0]
         account = ACCOUNTS.get(account_id)
+        if self.path == "/incidents/link":
+            if account is None or account.role != "manager":
+                self.send_error(403)
+                return
+            self.link_report(fields)
+            return
         if account is None or account.role != "resident":
             self.send_error(403)
             return
@@ -196,6 +248,42 @@ class RepairDesk(BaseHTTPRequestHandler):
             connection.execute(
                 "INSERT INTO reports (resident, location, description) VALUES (?, ?, ?)",
                 (account_id, location, description),
+            )
+        self.redirect_home()
+
+
+    def link_report(self, fields):
+        report_id = fields.get("report_id", [""])[0]
+        incident_id = fields.get("incident_id", [""])[0]
+        ids = [report_id] if incident_id == "new" else [report_id, incident_id]
+        if any(not value.isascii() or not value.isdecimal() or len(value) > 18 for value in ids):
+            self.send_error(400, "Invalid report or incident number")
+            return
+
+        with closing(connect(self.server.database)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            report = connection.execute("""
+                SELECT reports.id, incident_reports.incident_id
+                FROM reports LEFT JOIN incident_reports ON reports.id = incident_reports.report_id
+                WHERE reports.id = ?
+            """, (report_id,)).fetchone()
+            if report is None:
+                self.send_error(404, "Report not found")
+                return
+            if report["incident_id"] is not None:
+                if incident_id != "new" and report["incident_id"] == int(incident_id):
+                    self.redirect_home()
+                else:
+                    self.send_error(409, "Report is already linked to an incident")
+                return
+            if incident_id == "new":
+                incident_id = connection.execute("INSERT INTO incidents DEFAULT VALUES").lastrowid
+            elif connection.execute("SELECT 1 FROM incidents WHERE id = ?", (incident_id,)).fetchone() is None:
+                self.send_error(404, "Incident not found")
+                return
+            connection.execute(
+                "INSERT INTO incident_reports (report_id, incident_id) VALUES (?, ?)",
+                (report_id, incident_id),
             )
         self.redirect_home()
 

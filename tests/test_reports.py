@@ -66,6 +66,58 @@ class ReportingWorkflow(unittest.TestCase):
         self.assertEqual(no_token.exception.code, 403)
         self.assertIn("No reports yet.", self.request())
 
+    def test_linking_reports_preserves_each_residents_private_details(self):
+        for account, description in (("maya", "Water above my door"), ("dev", "Dripping near my window")):
+            self.select_account(account)
+            self.request("/reports", {
+                "csrf": self.csrf(), "location": "Stairwell", "description": description,
+            })
+
+        self.select_account("manager")
+        page = self.link_report(1, "new")
+        self.assertIn('<option value="1">Incident #1', page)
+        page = self.link_report(2, 1)
+        self.assertEqual(page.count("Incident #1 · Open"), 2)
+        self.assertIn("Report #1 · Maya Rao", page)
+        self.assertIn("Report #2 · Dev Shah", page)
+        self.assertEqual(self.link_report(2, 1).count("Incident #1 · Open"), 2)
+
+        with self.assertRaises(HTTPError) as already_linked:
+            self.link_report(2, "new")
+        self.assertEqual(already_linked.exception.code, 409)
+
+        page = self.select_account("maya")
+        self.assertIn("Incident #1 · Open", page)
+        self.assertIn("Water above my door", page)
+        self.assertNotIn("Dripping near my window", page)
+        self.assertNotIn("Report #2", page)
+
+        page = self.select_account("dev")
+        self.assertIn("Incident #1 · Open", page)
+        self.assertIn("Dripping near my window", page)
+        self.assertNotIn("Water above my door", page)
+        self.assertNotIn("Report #1", page)
+
+    def test_link_requires_manager_and_existing_records(self):
+        self.select_account("maya")
+        self.request("/reports", {"csrf": self.csrf(), "location": "Hall", "description": "Leak"})
+        with self.assertRaises(HTTPError) as wrong_role:
+            self.link_report(1, "new")
+        self.assertEqual(wrong_role.exception.code, 403)
+        self.assertIn("Awaiting triage", self.request())
+
+        self.select_account("manager")
+        for report_id, incident_id in ((999, "new"), (1, 999)):
+            with self.assertRaises(HTTPError) as missing:
+                self.link_report(report_id, incident_id)
+            self.assertEqual(missing.exception.code, 404)
+        self.assertIn("Incident #1 · Open", self.link_report(1, "new"))
+
+    def link_report(self, report_id, incident_id):
+        return self.request("/incidents/link", {
+            "csrf": self.csrf(), "report_id": report_id, "incident_id": incident_id,
+        })
+
     def test_rejects_blank_report(self):
         self.select_account("maya")
         with self.assertRaises(HTTPError) as invalid:

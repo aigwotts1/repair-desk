@@ -9,3 +9,13 @@
 - **Change** · [HTTP app](../app.py), [workflow tests](../tests/test_reports.py), and [run instructions](../README.md).
 - **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
 - **Official lifecycle stage** · Pending confirmation from workshop materials.
+
+## 2026-12-10 · Shared repair incidents
+
+- **Prompt** · “ok move ahead with today task”. The previous chat identified the next slice as letting a manager link multiple resident reports to one incident.
+- **Codex use** · Implemented the manager form, SQLite relationship and transaction, resident status display, and HTTP verification.
+- **Decision** · Keep the original report records and store links separately. A report can belong to one incident. Creating an incident and linking its first report happen in the same transaction, and retrying an existing link to the same incident succeeds without changing it.
+- **Verification** · All five HTTP tests passed. The new tests verified that both residents see the shared incident status while each report stays private, residents cannot create links, and invalid targets or conflicting links leave the original records intact.
+- **Change** · [Incident workflow](../app.py), [HTTP tests](../tests/test_reports.py), and [demo instructions](../README.md).
+- **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
+- **Official lifecycle stage** · Pending confirmation from workshop materials.
