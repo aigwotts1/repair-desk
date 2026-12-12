@@ -19,3 +19,12 @@
 - **Change** · [Incident workflow](../app.py), [HTTP tests](../tests/test_reports.py), and [demo instructions](../README.md).
 - **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
 - **Official lifecycle stage** · Pending confirmation from workshop materials.
+
+## 2026-12-12 · Technician assignment and repair completion
+
+- **Prompt** · “continue”. The preceding chat scoped the next slice to manager assignment and technician repair status updates.
+- **Codex use** · Added role-specific controls and enforced the status transitions on the server. Recorded repair notes in a separate table so a later repair can retain earlier records.
+- **Verification** · All six HTTP tests passed. The new test covered assignment, technician isolation, acceptance, completion, invalid transitions, and the shared status visible on both resident reports.
+- **Change** · [Workflow implementation](../app.py), [HTTP tests](../tests/test_reports.py), and [demo instructions](../README.md).
+- **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
+- **Official lifecycle stage** · Pending confirmation from workshop materials.

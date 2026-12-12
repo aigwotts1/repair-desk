@@ -118,6 +118,49 @@ class ReportingWorkflow(unittest.TestCase):
             "csrf": self.csrf(), "report_id": report_id, "incident_id": incident_id,
         })
 
+    def test_assigned_technician_can_accept_and_complete_shared_repair(self):
+        for account in ("maya", "dev"):
+            self.select_account(account)
+            self.request("/reports", {
+                "csrf": self.csrf(), "location": "East stairwell", "description": "Private report",
+            })
+        self.select_account("manager")
+        self.link_report(1, "new")
+        self.link_report(2, 1)
+
+        def update(action, **fields):
+            return self.request("/incidents/update", {
+                "csrf": self.csrf(), "incident_id": 1, "action": action, **fields,
+            })
+
+        self.assertIn("Incident #1 · Assigned", update("assign", technician="sam"))
+        self.assertNotIn("East stairwell", self.select_account("noor"))
+        with self.assertRaises(HTTPError) as unassigned:
+            update("accept")
+        self.assertEqual(unassigned.exception.code, 404)
+
+        self.assertNotIn("Private report", self.select_account("sam"))
+        with self.assertRaises(HTTPError) as too_early:
+            update("complete", notes="Replaced valve")
+        self.assertEqual(too_early.exception.code, 409)
+        self.assertIn("In progress", update("accept"))
+        with self.assertRaises(HTTPError) as blank_notes:
+            update("complete", notes=" ")
+        self.assertEqual(blank_notes.exception.code, 422)
+        self.assertIn("Replaced valve", update("complete", notes="Replaced valve"))
+        with self.assertRaises(HTTPError) as already_repaired:
+            update("complete", notes="Second completion")
+        self.assertEqual(already_repaired.exception.code, 409)
+
+        for account in ("maya", "dev"):
+            page = self.select_account(account)
+            self.assertIn("Incident #1 · Repaired", page)
+            self.assertNotIn("Replaced valve", page)
+        with self.assertRaises(HTTPError) as resident:
+            update("assign", technician="noor")
+        self.assertEqual(resident.exception.code, 403)
+        self.assertIn("Replaced valve", self.select_account("manager"))
+
     def test_rejects_blank_report(self):
         self.select_account("maya")
         with self.assertRaises(HTTPError) as invalid:

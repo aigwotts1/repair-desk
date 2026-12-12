@@ -15,7 +15,9 @@ Keep the terminal running and open [the local demo](http://127.0.0.1:8000).
 1. Submit a sample report as **Maya Rao** and another as **Dev Shah**. Use the same location and different descriptions.
 2. Switch to **Ana Lewis**. On one report, select **Create a new incident** and click **Link report**.
 3. On the other report, select that incident and click **Link report**.
-4. Switch back to each resident to see their own report with the same incident number and **Open** status.
+4. In **Repair incidents**, assign the shared incident to **Sam Patel**.
+5. Switch to **Sam Patel**, click **Accept repair**, enter repair notes, and click **Mark repaired**.
+6. Switch to each resident. Their own report now shows the same incident number and **Repaired** status. The technician and manager can see the repair notes.
 
 Use synthetic examples. The account switcher is for local demos and lets anyone with browser access to the demo choose any role.
 
@@ -42,6 +44,6 @@ The release will include a seeded building and demo accounts so reviewers can re
 
 ## Project status
 
-The local prototype supports text reports, a manager queue, and shared incidents with an initial Open status. Assignment, repair status transitions, the technician workflow, photos, overdue checks, and the submission release are planned.
+The local prototype supports text reports, shared incidents, technician assignment and acceptance, and repair completion with notes. Reopening, photos, overdue checks, and the submission release are planned.
 
 Repair Desk is being built as a solo entry for the Build with Codex 1-Month Build Challenge. The submission will include this repository's commit history, [AGENTS.md](AGENTS.md), a runnable release or live demo, and a Codex Evidence Pack. The pack will map the official lifecycle stages to actual work and record model and reasoning-effort choices with verification results.

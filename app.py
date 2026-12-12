@@ -21,6 +21,8 @@ ACCOUNTS = {
     "maya": Account("Maya Rao", "resident"),
     "dev": Account("Dev Shah", "resident"),
     "manager": Account("Ana Lewis", "manager"),
+    "sam": Account("Sam Patel", "technician"),
+    "noor": Account("Noor Ali", "technician"),
 }
 
 PAGE_STYLE = """
@@ -70,6 +72,21 @@ def create_server(database, port):
             CREATE TABLE IF NOT EXISTS incident_reports (
                 report_id INTEGER PRIMARY KEY REFERENCES reports(id),
                 incident_id INTEGER NOT NULL REFERENCES incidents(id)
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS incident_assignments (
+                incident_id INTEGER PRIMARY KEY REFERENCES incidents(id),
+                technician TEXT NOT NULL
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS repairs (
+                id INTEGER PRIMARY KEY,
+                incident_id INTEGER NOT NULL REFERENCES incidents(id),
+                technician TEXT NOT NULL,
+                notes TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
     server = HTTPServer(("127.0.0.1", port), RepairDesk)
@@ -132,6 +149,13 @@ class RepairDesk(BaseHTTPRequestHandler):
             self.send_page(f"<h1>Building maintenance</h1><p>Choose a demo account.</p><nav>{switcher}</nav>", cookie=cookie)
             return
 
+        if account.role == "technician":
+            jobs = self.work_orders(csrf, account_id)
+            self.send_page(f"""<p>Signed in as {account.name} · {account.role}</p>
+                <h1>Assigned repairs</h1>{jobs}
+                <nav aria-label="Switch demo account">{switcher}</nav>""")
+            return
+
         is_resident = account.role == "resident"
         form = ""
         message = f'<p class="error" role="alert">{escape(error)}</p>' if error else ""
@@ -192,11 +216,63 @@ class RepairDesk(BaseHTTPRequestHandler):
               <p class="description">{escape(report['description'])}</p>{repair}</article>""")
         heading = "My reports" if is_resident else "Building reports"
         results = "".join(cards) or "<p>No reports yet.</p>"
+        jobs = "" if is_resident else self.work_orders(csrf)
         self.send_page(f"""<p>Signed in as {account.name} · {account.role}</p><h1>{heading}</h1>
-            {message}{form}{results}<nav aria-label="Switch demo account">{switcher}</nav>""", status)
+            {message}{form}{jobs}{results}<nav aria-label="Switch demo account">{switcher}</nav>""", status)
+
+    def work_orders(self, csrf, technician=None):
+        query = """
+            SELECT incidents.id, incidents.status, incident_assignments.technician, reports.location,
+                (SELECT notes FROM repairs WHERE incident_id = incidents.id ORDER BY id DESC LIMIT 1) AS notes
+            FROM incidents
+            LEFT JOIN incident_assignments ON incident_assignments.incident_id = incidents.id
+            JOIN reports ON reports.id = (
+                SELECT MIN(report_id) FROM incident_reports WHERE incident_id = incidents.id
+            )
+        """
+        with closing(connect(self.server.database)) as connection:
+            if technician is None:
+                jobs = connection.execute(query + " ORDER BY incidents.id DESC").fetchall()
+            else:
+                jobs = connection.execute(
+                    query + " WHERE incident_assignments.technician = ? ORDER BY incidents.id DESC",
+                    (technician,),
+                ).fetchall()
+
+        options = "".join(
+            f'<option value="{key}">{worker.name}</option>'
+            for key, worker in ACCOUNTS.items() if worker.role == "technician"
+        )
+        cards = []
+        for job in jobs:
+            job_id = job["id"]
+            status = job["status"]
+            assigned = ACCOUNTS.get(job["technician"])
+            content = ""
+            if technician is None and status == "Open":
+                content = f"""<label>Technician for incident #{job_id}
+                    <select name="technician">{options}</select></label>
+                    <button name="action" value="assign">Assign technician</button>"""
+            elif technician is not None and status == "Assigned":
+                content = '<button name="action" value="accept">Accept repair</button>'
+            elif technician is not None and status == "In progress":
+                content = """<label>Repair notes
+                    <textarea name="notes" rows="3" maxlength="2000" required></textarea></label>
+                    <button name="action" value="complete">Mark repaired</button>"""
+            if content:
+                content = f"""<form method="post" action="/incidents/update">
+                    <input type="hidden" name="csrf" value="{csrf}">
+                    <input type="hidden" name="incident_id" value="{job_id}">{content}</form>"""
+            notes = f'<p class="description">{escape(job["notes"])}</p>' if job["notes"] else ""
+            name = f" · {assigned.name}" if assigned else ""
+            cards.append(f"""<article><h3>Incident #{job_id}</h3>
+                <p>{escape(job["location"])} · {escape(status)}{name}</p>{notes}{content}</article>""")
+        if technician is None:
+            return "<h2>Repair incidents</h2>" + "".join(cards) if cards else ""
+        return "".join(cards) or "<p>No assigned repairs yet.</p>"
 
     def do_POST(self):
-        if self.path not in ("/session", "/reports", "/incidents/link"):
+        if self.path not in ("/session", "/reports", "/incidents/link", "/incidents/update"):
             self.send_error(404)
             return
         size = self.headers.get("Content-Length", "")
@@ -234,6 +310,9 @@ class RepairDesk(BaseHTTPRequestHandler):
                 self.send_error(403)
                 return
             self.link_report(fields)
+            return
+        if self.path == "/incidents/update":
+            self.update_incident(account_id, account, fields)
             return
         if account is None or account.role != "resident":
             self.send_error(403)
@@ -285,6 +364,61 @@ class RepairDesk(BaseHTTPRequestHandler):
                 "INSERT INTO incident_reports (report_id, incident_id) VALUES (?, ?)",
                 (report_id, incident_id),
             )
+        self.redirect_home()
+
+
+    def update_incident(self, account_id, account, fields):
+        action = fields.get("action", [""])[0]
+        transitions = {
+            "assign": ("manager", "Open", "Assigned"),
+            "accept": ("technician", "Assigned", "In progress"),
+            "complete": ("technician", "In progress", "Repaired"),
+        }
+        if action not in transitions:
+            self.send_error(400, "Unknown incident action")
+            return
+        role, required_status, new_status = transitions[action]
+        if account is None or account.role != role:
+            self.send_error(403)
+            return
+        incident_id = fields.get("incident_id", [""])[0]
+        if not incident_id.isascii() or not incident_id.isdecimal() or len(incident_id) > 18:
+            self.send_error(400, "Invalid incident number")
+            return
+
+        technician = fields.get("technician", [""])[0]
+        notes = fields.get("notes", [""])[0].strip()
+        if action == "assign" and (technician not in ACCOUNTS or ACCOUNTS[technician].role != "technician"):
+            self.send_error(422, "Select a technician")
+            return
+        if action == "complete" and not 0 < len(notes) <= 2000:
+            self.send_error(422, "Enter repair notes up to 2,000 characters")
+            return
+
+        with closing(connect(self.server.database)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            job = connection.execute("""
+                SELECT incidents.status, incident_assignments.technician
+                FROM incidents LEFT JOIN incident_assignments ON incident_assignments.incident_id = incidents.id
+                WHERE incidents.id = ?
+            """, (incident_id,)).fetchone()
+            if job is None or (role == "technician" and job["technician"] != account_id):
+                self.send_error(404, "Incident not found")
+                return
+            if job["status"] != required_status:
+                self.send_error(409, "Incident status changed. Return to the dashboard and try again.")
+                return
+            if action == "assign":
+                connection.execute(
+                    "INSERT INTO incident_assignments (incident_id, technician) VALUES (?, ?)",
+                    (incident_id, technician),
+                )
+            if action == "complete":
+                connection.execute(
+                    "INSERT INTO repairs (incident_id, technician, notes) VALUES (?, ?, ?)",
+                    (incident_id, account_id, notes),
+                )
+            connection.execute("UPDATE incidents SET status = ? WHERE id = ?", (new_status, incident_id))
         self.redirect_home()
 
 
