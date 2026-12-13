@@ -28,3 +28,13 @@
 - **Change** · [Workflow implementation](../app.py), [HTTP tests](../tests/test_reports.py), and [demo instructions](../README.md).
 - **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
 - **Official lifecycle stage** · Pending confirmation from workshop materials.
+
+## 2026-12-13 · Reopening and repair history
+
+- **Prompt** · “continue”. The previous chat scoped this slice to reopening an incident while preserving its repair history.
+- **Codex use** · Added the resident action, enforced report ownership on the server, and displayed the repair and reopening timeline for the manager and assigned technician.
+- **Decision** · Keep the technician assigned for follow-up. Store each reopening against the completed repair in the same transaction as the status change. Require the repair ID from the current form to prevent a stale request from reopening a newer repair.
+- **Verification** · All six HTTP tests passed. The lifecycle test now covers a full follow-up repair, historical notes, both residents seeing the reopened status, and rejection of unrelated, duplicate, and stale requests.
+- **Change** · [Workflow implementation](../app.py), [HTTP tests](../tests/test_reports.py), and [demo instructions](../README.md).
+- **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
+- **Official lifecycle stage** · Pending confirmation from workshop materials.

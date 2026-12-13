@@ -118,7 +118,7 @@ class ReportingWorkflow(unittest.TestCase):
             "csrf": self.csrf(), "report_id": report_id, "incident_id": incident_id,
         })
 
-    def test_assigned_technician_can_accept_and_complete_shared_repair(self):
+    def test_shared_repair_lifecycle_and_reopening_preserve_history(self):
         for account in ("maya", "dev"):
             self.select_account(account)
             self.request("/reports", {
@@ -130,7 +130,7 @@ class ReportingWorkflow(unittest.TestCase):
 
         def update(action, **fields):
             return self.request("/incidents/update", {
-                "csrf": self.csrf(), "incident_id": 1, "action": action, **fields,
+                "csrf": self.csrf(), "incident_id": fields.pop("incident_id", 1), "action": action, **fields,
             })
 
         self.assertIn("Incident #1 · Assigned", update("assign", technician="sam"))
@@ -160,6 +160,39 @@ class ReportingWorkflow(unittest.TestCase):
             update("assign", technician="noor")
         self.assertEqual(resident.exception.code, 403)
         self.assertIn("Replaced valve", self.select_account("manager"))
+
+        self.select_account("dev")
+        self.request("/reports", {
+            "csrf": self.csrf(), "location": "West hallway", "description": "Other issue",
+        })
+        self.select_account("manager")
+        self.link_report(3, "new")
+        self.select_account("maya")
+        with self.assertRaises(HTTPError) as unrelated:
+            update("reopen", incident_id=2, repair_id=1)
+        self.assertEqual(unrelated.exception.code, 404)
+
+        self.assertIn('name="repair_id" value="1"', self.request())
+        self.assertIn("Incident #1 · Reopened", update("reopen", repair_id=1))
+        self.assertIn("Incident #1 · Reopened", self.select_account("dev"))
+        with self.assertRaises(HTTPError) as duplicate:
+            update("reopen", repair_id=1)
+        self.assertEqual(duplicate.exception.code, 409)
+
+        self.assertIn("Replaced valve", self.select_account("sam"))
+        update("accept")
+        update("complete", notes="Sealed a second leak")
+        timeline = self.select_account("manager")
+        self.assertLess(timeline.index("Replaced valve"), timeline.index("<strong>Reopened</strong>"))
+        self.assertLess(timeline.index("<strong>Reopened</strong>"), timeline.index("Sealed a second leak"))
+        self.assertEqual(timeline.count("<strong>Reopened</strong>"), 1)
+
+        self.select_account("maya")
+        with self.assertRaises(HTTPError) as stale:
+            update("reopen", repair_id=1)
+        self.assertEqual(stale.exception.code, 409)
+        self.assertIn("Incident #1 · Repaired", self.request())
+
 
     def test_rejects_blank_report(self):
         self.select_account("maya")

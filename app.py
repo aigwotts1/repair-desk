@@ -89,6 +89,13 @@ def create_server(database, port):
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS repair_reopenings (
+                repair_id INTEGER PRIMARY KEY REFERENCES repairs(id),
+                report_id INTEGER NOT NULL REFERENCES reports(id),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
     server = HTTPServer(("127.0.0.1", port), RepairDesk)
     server.database = database
     server.sessions = {}
@@ -169,7 +176,8 @@ class RepairDesk(BaseHTTPRequestHandler):
               </form></section>"""
 
         query = """
-            SELECT reports.*, incidents.id AS incident_id, incidents.status AS incident_status
+            SELECT reports.*, incidents.id AS incident_id, incidents.status AS incident_status,
+                (SELECT MAX(id) FROM repairs WHERE incident_id = incidents.id) AS latest_repair_id
             FROM reports
             LEFT JOIN incident_reports ON reports.id = incident_reports.report_id
             LEFT JOIN incidents ON incident_reports.incident_id = incidents.id
@@ -200,6 +208,13 @@ class RepairDesk(BaseHTTPRequestHandler):
             repair = "<p>Awaiting triage</p>"
             if report["incident_id"] is not None:
                 repair = f"<p>Incident #{report['incident_id']} · {escape(report['incident_status'])}</p>"
+                if is_resident and report["incident_status"] == "Repaired":
+                    repair += f"""<form method="post" action="/incidents/update">
+                      <input type="hidden" name="csrf" value="{csrf}">
+                      <input type="hidden" name="incident_id" value="{report['incident_id']}">
+                      <input type="hidden" name="repair_id" value="{report['latest_repair_id']}">
+                      <button name="action" value="reopen">Reopen incident</button>
+                    </form>"""
             elif not is_resident:
                 repair = f"""<form method="post" action="/incidents/link">
                   <input type="hidden" name="csrf" value="{csrf}">
@@ -222,8 +237,7 @@ class RepairDesk(BaseHTTPRequestHandler):
 
     def work_orders(self, csrf, technician=None):
         query = """
-            SELECT incidents.id, incidents.status, incident_assignments.technician, reports.location,
-                (SELECT notes FROM repairs WHERE incident_id = incidents.id ORDER BY id DESC LIMIT 1) AS notes
+            SELECT incidents.id, incidents.status, incident_assignments.technician, reports.location
             FROM incidents
             LEFT JOIN incident_assignments ON incident_assignments.incident_id = incidents.id
             JOIN reports ON reports.id = (
@@ -239,6 +253,15 @@ class RepairDesk(BaseHTTPRequestHandler):
                     (technician,),
                 ).fetchall()
 
+            histories = {
+                job["id"]: connection.execute("""
+                    SELECT repairs.notes, repairs.created_at, repair_reopenings.created_at AS reopened_at
+                    FROM repairs LEFT JOIN repair_reopenings ON repairs.id = repair_reopenings.repair_id
+                    WHERE repairs.incident_id = ? ORDER BY repairs.id
+                """, (job["id"],)).fetchall()
+                for job in jobs
+            }
+
         options = "".join(
             f'<option value="{key}">{worker.name}</option>'
             for key, worker in ACCOUNTS.items() if worker.role == "technician"
@@ -253,7 +276,7 @@ class RepairDesk(BaseHTTPRequestHandler):
                 content = f"""<label>Technician for incident #{job_id}
                     <select name="technician">{options}</select></label>
                     <button name="action" value="assign">Assign technician</button>"""
-            elif technician is not None and status == "Assigned":
+            elif technician is not None and status in ("Assigned", "Reopened"):
                 content = '<button name="action" value="accept">Accept repair</button>'
             elif technician is not None and status == "In progress":
                 content = """<label>Repair notes
@@ -263,10 +286,18 @@ class RepairDesk(BaseHTTPRequestHandler):
                 content = f"""<form method="post" action="/incidents/update">
                     <input type="hidden" name="csrf" value="{csrf}">
                     <input type="hidden" name="incident_id" value="{job_id}">{content}</form>"""
-            notes = f'<p class="description">{escape(job["notes"])}</p>' if job["notes"] else ""
+            timeline = []
+            for repair in histories[job_id]:
+                timeline.append(
+                    f'<li><strong>Repaired</strong> · {repair["created_at"]} UTC'
+                    f'<p class="description">{escape(repair["notes"])}</p></li>'
+                )
+                if repair["reopened_at"]:
+                    timeline.append(f'<li><strong>Reopened</strong> · {repair["reopened_at"]} UTC</li>')
+            history = "<h4>Repair history</h4><ol>" + "".join(timeline) + "</ol>" if timeline else ""
             name = f" · {assigned.name}" if assigned else ""
             cards.append(f"""<article><h3>Incident #{job_id}</h3>
-                <p>{escape(job["location"])} · {escape(status)}{name}</p>{notes}{content}</article>""")
+                <p>{escape(job["location"])} · {escape(status)}{name}</p>{history}{content}</article>""")
         if technician is None:
             return "<h2>Repair incidents</h2>" + "".join(cards) if cards else ""
         return "".join(cards) or "<p>No assigned repairs yet.</p>"
@@ -370,14 +401,15 @@ class RepairDesk(BaseHTTPRequestHandler):
     def update_incident(self, account_id, account, fields):
         action = fields.get("action", [""])[0]
         transitions = {
-            "assign": ("manager", "Open", "Assigned"),
-            "accept": ("technician", "Assigned", "In progress"),
-            "complete": ("technician", "In progress", "Repaired"),
+            "assign": ("manager", ("Open",), "Assigned"),
+            "accept": ("technician", ("Assigned", "Reopened"), "In progress"),
+            "complete": ("technician", ("In progress",), "Repaired"),
+            "reopen": ("resident", ("Repaired",), "Reopened"),
         }
         if action not in transitions:
             self.send_error(400, "Unknown incident action")
             return
-        role, required_status, new_status = transitions[action]
+        role, allowed_statuses, new_status = transitions[action]
         if account is None or account.role != role:
             self.send_error(403)
             return
@@ -405,7 +437,16 @@ class RepairDesk(BaseHTTPRequestHandler):
             if job is None or (role == "technician" and job["technician"] != account_id):
                 self.send_error(404, "Incident not found")
                 return
-            if job["status"] != required_status:
+            if action == "reopen":
+                owned_report = connection.execute("""
+                    SELECT reports.id FROM reports JOIN incident_reports ON reports.id = incident_reports.report_id
+                    WHERE reports.resident = ? AND incident_reports.incident_id = ?
+                    ORDER BY reports.id LIMIT 1
+                """, (account_id, incident_id)).fetchone()
+                if owned_report is None:
+                    self.send_error(404, "Incident not found")
+                    return
+            if job["status"] not in allowed_statuses:
                 self.send_error(409, "Incident status changed. Return to the dashboard and try again.")
                 return
             if action == "assign":
@@ -417,6 +458,17 @@ class RepairDesk(BaseHTTPRequestHandler):
                 connection.execute(
                     "INSERT INTO repairs (incident_id, technician, notes) VALUES (?, ?, ?)",
                     (incident_id, account_id, notes),
+                )
+            if action == "reopen":
+                repair_id = connection.execute(
+                    "SELECT MAX(id) FROM repairs WHERE incident_id = ?", (incident_id,)
+                ).fetchone()[0]
+                if repair_id is None or fields.get("repair_id", [""])[0] != str(repair_id):
+                    self.send_error(409, "Repair history changed. Return to the dashboard and try again.")
+                    return
+                connection.execute(
+                    "INSERT INTO repair_reopenings (repair_id, report_id) VALUES (?, ?)",
+                    (repair_id, owned_report["id"]),
                 )
             connection.execute("UPDATE incidents SET status = ? WHERE id = ?", (new_status, incident_id))
         self.redirect_home()
