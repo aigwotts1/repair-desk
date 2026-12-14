@@ -2,6 +2,8 @@
 import argparse
 from contextlib import closing
 from dataclasses import dataclass
+from email import policy
+from email.parser import BytesParser
 from html import escape
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -24,6 +26,43 @@ ACCOUNTS = {
     "sam": Account("Sam Patel", "technician"),
     "noor": Account("Noor Ali", "technician"),
 }
+
+PHOTO_LIMIT = 2 * 1024 * 1024
+PHOTO_INPUT = """<label>Photo (optional, JPEG or PNG, up to 2 MiB)
+    <input type="file" name="photo" accept="image/jpeg,image/png"></label>"""
+
+
+def parse_upload(content_type, body):
+    header = f"Content-Type: {content_type}\r\n\r\n".encode("ascii")
+    message = BytesParser(policy=policy.default).parsebytes(header + body)
+    if not message.is_multipart() or message.defects:
+        raise ValueError("Invalid upload form")
+    fields = {}
+    photo = None
+    for part in message.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        data = part.get_payload(decode=True)
+        if part.get_content_disposition() != "form-data" or not name or data is None or name in fields:
+            raise ValueError("Invalid upload field")
+        if part.get_filename() is None and name != "photo":
+            fields[name] = [data.decode("utf-8")]
+            continue
+        if name != "photo":
+            raise ValueError("Unexpected file field")
+        fields[name] = []
+        if not data:
+            continue
+        if len(data) > PHOTO_LIMIT:
+            raise ValueError("Choose a photo up to 2 MiB")
+        if data.startswith(b"\x89PNG\r\n\x1a\n") and data.endswith(b"IEND\xaeB\x60\x82"):
+            media_type = "image/png"
+        elif data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9"):
+            media_type = "image/jpeg"
+        else:
+            raise ValueError("Choose a JPEG or PNG photo")
+        photo = (media_type, data)
+    return fields, photo
+
 
 PAGE_STYLE = """
 * { box-sizing: border-box; }
@@ -96,6 +135,20 @@ def create_server(database, port):
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS report_photos (
+                report_id INTEGER PRIMARY KEY REFERENCES reports(id),
+                media_type TEXT NOT NULL,
+                data BLOB NOT NULL
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS repair_photos (
+                repair_id INTEGER PRIMARY KEY REFERENCES repairs(id),
+                media_type TEXT NOT NULL,
+                data BLOB NOT NULL
+            )
+        """)
     server = HTTPServer(("127.0.0.1", port), RepairDesk)
     server.database = database
     server.sessions = {}
@@ -132,10 +185,47 @@ class RepairDesk(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path.startswith(("/photos/reports/", "/photos/repairs/")):
+            self.serve_photo()
+            return
         if self.path != "/":
             self.send_error(404)
             return
         self.dashboard()
+
+    def serve_photo(self):
+        _, _, kind, photo_id = self.path.split("/", 3)
+        _, session = self.session()
+        account_id = session[0] if session else ""
+        account = ACCOUNTS.get(account_id)
+        if account is None or not photo_id.isascii() or not photo_id.isdecimal() or len(photo_id) > 18:
+            self.send_error(404)
+            return
+        is_manager = account.role == "manager"
+        with closing(connect(self.server.database)) as connection:
+            if kind == "reports":
+                photo = connection.execute("""
+                    SELECT report_photos.media_type, report_photos.data
+                    FROM report_photos JOIN reports ON reports.id = report_photos.report_id
+                    WHERE reports.id = ? AND (reports.resident = ? OR ?)
+                """, (photo_id, account_id, is_manager)).fetchone()
+            else:
+                photo = connection.execute("""
+                    SELECT repair_photos.media_type, repair_photos.data
+                    FROM repair_photos JOIN repairs ON repairs.id = repair_photos.repair_id
+                    LEFT JOIN incident_assignments ON incident_assignments.incident_id = repairs.incident_id
+                    WHERE repairs.id = ? AND (incident_assignments.technician = ? OR ?)
+                """, (photo_id, account_id, is_manager)).fetchone()
+        if photo is None:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", photo["media_type"])
+        self.send_header("Content-Length", str(len(photo["data"])))
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(photo["data"])
 
     def dashboard(self, error="", location="", description="", status=200):
         token, session = self.session()
@@ -168,16 +258,17 @@ class RepairDesk(BaseHTTPRequestHandler):
         message = f'<p class="error" role="alert">{escape(error)}</p>' if error else ""
         if is_resident:
             form = f"""<section><h2>Report a problem</h2>
-              <form method="post" action="/reports">
+              <form method="post" action="/reports" enctype="multipart/form-data">
                 <input type="hidden" name="csrf" value="{csrf}">
                 <label>Location<input name="location" maxlength="120" required value="{escape(location)}"></label>
                 <label>Description<textarea name="description" rows="3" maxlength="2000" required>{escape(description)}</textarea></label>
-                <button type="submit">Submit report</button>
+                {PHOTO_INPUT}<button type="submit">Submit report</button>
               </form></section>"""
 
         query = """
             SELECT reports.*, incidents.id AS incident_id, incidents.status AS incident_status,
-                (SELECT MAX(id) FROM repairs WHERE incident_id = incidents.id) AS latest_repair_id
+                (SELECT MAX(id) FROM repairs WHERE incident_id = incidents.id) AS latest_repair_id,
+                EXISTS(SELECT 1 FROM report_photos WHERE report_id = reports.id) AS has_photo
             FROM reports
             LEFT JOIN incident_reports ON reports.id = incident_reports.report_id
             LEFT JOIN incidents ON incident_reports.incident_id = incidents.id
@@ -226,9 +317,13 @@ class RepairDesk(BaseHTTPRequestHandler):
                   </label>
                   <button type="submit">Link report</button>
                 </form>"""
+            photo_link = (
+                f'<p><a href="/photos/reports/{report["id"]}">View report photo</a></p>'
+                if report["has_photo"] else ""
+            )
             cards.append(f"""<article><h3>{escape(report['location'])}</h3>
               <small>Report #{report['id']}{reporter} · {report['created_at']} UTC</small>
-              <p class="description">{escape(report['description'])}</p>{repair}</article>""")
+              <p class="description">{escape(report['description'])}</p>{photo_link}{repair}</article>""")
         heading = "My reports" if is_resident else "Building reports"
         results = "".join(cards) or "<p>No reports yet.</p>"
         jobs = "" if is_resident else self.work_orders(csrf)
@@ -255,7 +350,8 @@ class RepairDesk(BaseHTTPRequestHandler):
 
             histories = {
                 job["id"]: connection.execute("""
-                    SELECT repairs.notes, repairs.created_at, repair_reopenings.created_at AS reopened_at
+                    SELECT repairs.id, repairs.notes, repairs.created_at, repair_reopenings.created_at AS reopened_at,
+                        EXISTS(SELECT 1 FROM repair_photos WHERE repair_id = repairs.id) AS has_photo
                     FROM repairs LEFT JOIN repair_reopenings ON repairs.id = repair_reopenings.repair_id
                     WHERE repairs.incident_id = ? ORDER BY repairs.id
                 """, (job["id"],)).fetchall()
@@ -279,18 +375,22 @@ class RepairDesk(BaseHTTPRequestHandler):
             elif technician is not None and status in ("Assigned", "Reopened"):
                 content = '<button name="action" value="accept">Accept repair</button>'
             elif technician is not None and status == "In progress":
-                content = """<label>Repair notes
+                content = f"""<label>Repair notes
                     <textarea name="notes" rows="3" maxlength="2000" required></textarea></label>
-                    <button name="action" value="complete">Mark repaired</button>"""
+                    {PHOTO_INPUT}<button name="action" value="complete">Mark repaired</button>"""
             if content:
-                content = f"""<form method="post" action="/incidents/update">
+                content = f"""<form method="post" action="/incidents/update" enctype="multipart/form-data">
                     <input type="hidden" name="csrf" value="{csrf}">
                     <input type="hidden" name="incident_id" value="{job_id}">{content}</form>"""
             timeline = []
             for repair in histories[job_id]:
+                photo_link = (
+                    f'<p><a href="/photos/repairs/{repair["id"]}">View repair photo</a></p>'
+                    if repair["has_photo"] else ""
+                )
                 timeline.append(
                     f'<li><strong>Repaired</strong> · {repair["created_at"]} UTC'
-                    f'<p class="description">{escape(repair["notes"])}</p></li>'
+                    f'<p class="description">{escape(repair["notes"])}</p>{photo_link}</li>'
                 )
                 if repair["reopened_at"]:
                     timeline.append(f'<li><strong>Reopened</strong> · {repair["reopened_at"]} UTC</li>')
@@ -306,17 +406,25 @@ class RepairDesk(BaseHTTPRequestHandler):
         if self.path not in ("/session", "/reports", "/incidents/link", "/incidents/update"):
             self.send_error(404)
             return
-        size = self.headers.get("Content-Length", "")
-        if not size.isascii() or not size.isdecimal() or len(size) > 5 or int(size) > 32768:
-            self.send_error(400, "Invalid request length")
-            return
-        if self.headers.get_content_type() != "application/x-www-form-urlencoded":
+        content_type = self.headers.get_content_type()
+        multipart = content_type == "multipart/form-data" and self.path in ("/reports", "/incidents/update")
+        if not multipart and content_type != "application/x-www-form-urlencoded":
             self.send_error(415)
             return
+        size = self.headers.get("Content-Length", "")
+        limit = PHOTO_LIMIT + 32768 if multipart else 32768
+        if not size.isascii() or not size.isdecimal() or len(size) > 7 or int(size) > limit:
+            self.send_error(413, "Invalid request length or photo too large")
+            return
+        photo = None
         try:
-            fields = parse_qs(self.rfile.read(int(size)).decode("utf-8"), max_num_fields=10)
-        except ValueError:
-            self.send_error(400, "Invalid form")
+            body = self.rfile.read(int(size))
+            if multipart:
+                fields, photo = parse_upload(self.headers["Content-Type"], body)
+            else:
+                fields = parse_qs(body.decode("utf-8"), max_num_fields=10)
+        except (UnicodeError, ValueError):
+            self.send_error(400, "Invalid form or photo. Use a JPEG or PNG up to 2 MiB.")
             return
         token, session = self.session()
         if session is None or not secrets.compare_digest(
@@ -343,7 +451,7 @@ class RepairDesk(BaseHTTPRequestHandler):
             self.link_report(fields)
             return
         if self.path == "/incidents/update":
-            self.update_incident(account_id, account, fields)
+            self.update_incident(account_id, account, fields, photo)
             return
         if account is None or account.role != "resident":
             self.send_error(403)
@@ -355,10 +463,15 @@ class RepairDesk(BaseHTTPRequestHandler):
                            location, description, 422)
             return
         with closing(connect(self.server.database)) as connection, connection:
-            connection.execute(
+            report = connection.execute(
                 "INSERT INTO reports (resident, location, description) VALUES (?, ?, ?)",
                 (account_id, location, description),
             )
+            if photo:
+                connection.execute(
+                    "INSERT INTO report_photos (report_id, media_type, data) VALUES (?, ?, ?)",
+                    (report.lastrowid, *photo),
+                )
         self.redirect_home()
 
 
@@ -398,7 +511,7 @@ class RepairDesk(BaseHTTPRequestHandler):
         self.redirect_home()
 
 
-    def update_incident(self, account_id, account, fields):
+    def update_incident(self, account_id, account, fields, photo):
         action = fields.get("action", [""])[0]
         transitions = {
             "assign": ("manager", ("Open",), "Assigned"),
@@ -408,6 +521,9 @@ class RepairDesk(BaseHTTPRequestHandler):
         }
         if action not in transitions:
             self.send_error(400, "Unknown incident action")
+            return
+        if photo and action != "complete":
+            self.send_error(400, "A repair photo can only be added on completion")
             return
         role, allowed_statuses, new_status = transitions[action]
         if account is None or account.role != role:
@@ -455,10 +571,15 @@ class RepairDesk(BaseHTTPRequestHandler):
                     (incident_id, technician),
                 )
             if action == "complete":
-                connection.execute(
+                repair = connection.execute(
                     "INSERT INTO repairs (incident_id, technician, notes) VALUES (?, ?, ?)",
                     (incident_id, account_id, notes),
                 )
+                if photo:
+                    connection.execute(
+                        "INSERT INTO repair_photos (repair_id, media_type, data) VALUES (?, ?, ?)",
+                        (repair.lastrowid, *photo),
+                    )
             if action == "reopen":
                 repair_id = connection.execute(
                     "SELECT MAX(id) FROM repairs WHERE incident_id = ?", (incident_id,)

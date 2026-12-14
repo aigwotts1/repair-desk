@@ -1,3 +1,4 @@
+from base64 import b64decode
 from http.cookiejar import CookieJar
 from pathlib import Path
 import re
@@ -6,7 +7,7 @@ from threading import Thread
 import unittest
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import HTTPCookieProcessor, build_opener
+from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 from app import create_server
 
@@ -193,6 +194,79 @@ class ReportingWorkflow(unittest.TestCase):
         self.assertEqual(stale.exception.code, 409)
         self.assertIn("Incident #1 · Repaired", self.request())
 
+
+    def test_photo_uploads_follow_report_and_repair_permissions(self):
+        png = b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
+            "/x8AAwMCAO+a/1sAAAAASUVORK5CYII="
+        )
+
+        def upload(path, photo, **fields):
+            boundary = "repair-desk-test-boundary"
+            fields["csrf"] = self.csrf()
+            parts = [
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
+                for key, value in fields.items()
+            ]
+            parts.extend([
+                f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="demo.png"\r\n'
+                'Content-Type: image/png\r\n\r\n'.encode(),
+                photo, f'\r\n--{boundary}--\r\n'.encode(),
+            ])
+            request = Request(self.base + path, b"".join(parts), {
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+            })
+            with self.browser.open(request, timeout=5) as response:
+                return response.read().decode("utf-8")
+
+        def assert_photo(path):
+            with self.browser.open(self.base + path, timeout=5) as response:
+                self.assertEqual(response.headers.get_content_type(), "image/png")
+                self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+                self.assertEqual(response.read(), png)
+
+        def assert_hidden(path):
+            with self.assertRaises(HTTPError) as denied:
+                self.request(path)
+            self.assertEqual(denied.exception.code, 404)
+
+        report_photo = "/photos/reports/1"
+        repair_photo = "/photos/repairs/1"
+        self.select_account("maya")
+        for invalid_photo in (b"<svg/>", png + b"x" * (2 * 1024 * 1024)):
+            with self.assertRaises(HTTPError) as invalid:
+                upload("/reports", invalid_photo, location="Hall", description="Leak")
+            self.assertEqual(invalid.exception.code, 400)
+        self.assertIn("No reports yet", self.request())
+        self.assertIn(report_photo, upload("/reports", png, location="Hall", description="Leak"))
+        assert_photo(report_photo)
+
+        self.select_account("manager")
+        assert_photo(report_photo)
+        self.link_report(1, "new")
+        self.request("/incidents/update", {
+            "csrf": self.csrf(), "action": "assign", "incident_id": "1", "technician": "sam",
+        })
+        self.select_account("sam")
+        assert_hidden(report_photo)
+        self.request("/incidents/update", {
+            "csrf": self.csrf(), "action": "accept", "incident_id": "1",
+        })
+        self.assertIn(repair_photo, upload(
+            "/incidents/update", png, action="complete", incident_id="1", notes="Fixed leak",
+        ))
+        assert_photo(repair_photo)
+        self.select_account("noor")
+        assert_hidden(repair_photo)
+        self.select_account("dev")
+        assert_hidden(report_photo)
+        self.select_account("maya")
+        assert_hidden(repair_photo)
+        self.request("/incidents/update", {
+            "csrf": self.csrf(), "action": "reopen", "incident_id": "1", "repair_id": "1",
+        })
+        self.assertIn(repair_photo, self.select_account("manager"))
+        assert_photo(repair_photo)
 
     def test_rejects_blank_report(self):
         self.select_account("maya")

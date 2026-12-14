@@ -38,3 +38,13 @@
 - **Change** · [Workflow implementation](../app.py), [HTTP tests](../tests/test_reports.py), and [demo instructions](../README.md).
 - **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
 - **Official lifecycle stage** · Pending confirmation from workshop materials.
+
+## 2026-12-14 · Private photo attachments
+
+- **Prompt** · “continue”. Photo attachments and access checks were the next item on the project plan.
+- **Codex use** · Implemented multipart upload, SQLite photo storage, authenticated retrieval, and a synthetic HTTP test covering both attachment types.
+- **Decision** · Keep each photo tied to its original report or repair and save it in the same transaction. Report authors and managers can open report photos. Managers and the assigned technician can open repair photos.
+- **Verification** · All seven HTTP tests passed. The new test checked image round-tripping, unsupported and oversized uploads, direct URL access by role, and continued access to earlier repair photos after reopening.
+- **Change** · [Photo workflow](../app.py), [HTTP tests](../tests/test_reports.py), and [demo instructions](../README.md).
+- **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
+- **Official lifecycle stage** · Pending confirmation from workshop materials.
