@@ -48,3 +48,13 @@
 - **Change** · [Photo workflow](../app.py), [HTTP tests](../tests/test_reports.py), and [demo instructions](../README.md).
 - **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
 - **Official lifecycle stage** · Pending confirmation from workshop materials.
+
+## 2026-12-15 · Overdue tracking and test automation
+
+- **Prompt** · “continue”. The project plan listed overdue tracking and CI after private photo attachments.
+- **Codex use** · Implemented deadline handling and dashboard feedback, tested the full deadline lifecycle over HTTP, and configured GitHub Actions to run the same suite.
+- **Decision** · Use a 48-hour window for each assignment or reopening. Give existing active repairs a deadline on first startup with the updated app. Compute the overdue flag on dashboard load.
+- **Verification** · All eight HTTP tests passed locally on Python 3.13. The new test covers future and overdue deadlines, both work views, completion, reopening, and resident visibility. The hosted workflow awaits its first push.
+- **Change** · [Deadline handling](../app.py), [HTTP tests](../tests/test_reports.py), and [CI workflow](../.github/workflows/test.yml).
+- **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
+- **Official lifecycle stage** · Pending confirmation from workshop materials.

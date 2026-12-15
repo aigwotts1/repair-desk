@@ -1,7 +1,9 @@
 from base64 import b64decode
+from contextlib import closing
 from http.cookiejar import CookieJar
 from pathlib import Path
 import re
+import sqlite3
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
@@ -16,7 +18,8 @@ class ReportingWorkflow(unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        server = create_server(Path(folder.name) / "reports.sqlite3", 0)
+        self.database = Path(folder.name) / "reports.sqlite3"
+        server = create_server(self.database, 0)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
@@ -194,6 +197,35 @@ class ReportingWorkflow(unittest.TestCase):
         self.assertEqual(stale.exception.code, 409)
         self.assertIn("Incident #1 · Repaired", self.request())
 
+
+    def test_deadline_flags_active_repairs_and_resets_on_reopening(self):
+        self.select_account("maya")
+        self.request("/reports", {"csrf": self.csrf(), "location": "Hall", "description": "Leak"})
+        self.select_account("manager")
+        self.link_report(1, "new")
+
+        def update(action, **fields):
+            return self.request("/incidents/update", {
+                "csrf": self.csrf(), "incident_id": 1, "action": action, **fields,
+            })
+
+        assigned = update("assign", technician="sam")
+        self.assertIn("Due ", assigned)
+        self.assertNotIn("Overdue", assigned)
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute("UPDATE incident_deadlines SET due_at = '2000-01-01 00:00:00'")
+        self.assertIn("Overdue", self.request())
+        self.assertIn("Overdue", self.select_account("sam"))
+        self.assertIn("Overdue", update("accept"))
+        self.assertNotIn("Overdue", update("complete", notes="Fixed leak"))
+
+        self.assertNotIn("Due ", self.select_account("maya"))
+        update("reopen", repair_id=1)
+        reopened = self.select_account("manager")
+        self.assertIn("Reopened", reopened)
+        self.assertIn("Due ", reopened)
+        self.assertNotIn("Overdue", reopened)
+        self.assertNotIn("2000-01-01", reopened)
 
     def test_photo_uploads_follow_report_and_repair_permissions(self):
         png = b64decode(

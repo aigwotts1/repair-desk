@@ -149,6 +149,17 @@ def create_server(database, port):
                 data BLOB NOT NULL
             )
         """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS incident_deadlines (
+                incident_id INTEGER PRIMARY KEY REFERENCES incidents(id),
+                due_at TEXT NOT NULL
+            )
+        """)
+        connection.execute("""
+            INSERT OR IGNORE INTO incident_deadlines (incident_id, due_at)
+            SELECT id, datetime('now', '+48 hours') FROM incidents
+            WHERE status IN ('Assigned', 'In progress', 'Reopened')
+        """)
     server = HTTPServer(("127.0.0.1", port), RepairDesk)
     server.database = database
     server.sessions = {}
@@ -332,9 +343,12 @@ class RepairDesk(BaseHTTPRequestHandler):
 
     def work_orders(self, csrf, technician=None):
         query = """
-            SELECT incidents.id, incidents.status, incident_assignments.technician, reports.location
+            SELECT incidents.id, incidents.status, incident_assignments.technician, reports.location,
+                incident_deadlines.due_at,
+                incident_deadlines.due_at <= CURRENT_TIMESTAMP AS overdue
             FROM incidents
             LEFT JOIN incident_assignments ON incident_assignments.incident_id = incidents.id
+            LEFT JOIN incident_deadlines ON incident_deadlines.incident_id = incidents.id
             JOIN reports ON reports.id = (
                 SELECT MIN(report_id) FROM incident_reports WHERE incident_id = incidents.id
             )
@@ -395,9 +409,13 @@ class RepairDesk(BaseHTTPRequestHandler):
                 if repair["reopened_at"]:
                     timeline.append(f'<li><strong>Reopened</strong> · {repair["reopened_at"]} UTC</li>')
             history = "<h4>Repair history</h4><ol>" + "".join(timeline) + "</ol>" if timeline else ""
+            deadline = ""
+            if job["due_at"] and status != "Repaired":
+                label = '<strong class="error">Overdue</strong> · ' if job["overdue"] else ""
+                deadline = f'<p>{label}Due {job["due_at"]} UTC</p>'
             name = f" · {assigned.name}" if assigned else ""
             cards.append(f"""<article><h3>Incident #{job_id}</h3>
-                <p>{escape(job["location"])} · {escape(status)}{name}</p>{history}{content}</article>""")
+                <p>{escape(job["location"])} · {escape(status)}{name}</p>{deadline}{history}{content}</article>""")
         if technician is None:
             return "<h2>Repair incidents</h2>" + "".join(cards) if cards else ""
         return "".join(cards) or "<p>No assigned repairs yet.</p>"
@@ -591,6 +609,12 @@ class RepairDesk(BaseHTTPRequestHandler):
                     "INSERT INTO repair_reopenings (repair_id, report_id) VALUES (?, ?)",
                     (repair_id, owned_report["id"]),
                 )
+            if action in ("assign", "reopen"):
+                connection.execute("""
+                    INSERT INTO incident_deadlines (incident_id, due_at)
+                    VALUES (?, datetime('now', '+48 hours'))
+                    ON CONFLICT(incident_id) DO UPDATE SET due_at = excluded.due_at
+                """, (incident_id,))
             connection.execute("UPDATE incidents SET status = ? WHERE id = ?", (new_status, incident_id))
         self.redirect_home()
 

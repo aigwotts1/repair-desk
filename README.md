@@ -24,7 +24,9 @@ Residents can attach one JPEG or PNG up to 2 MiB to a report. Only the author an
 
 Use synthetic examples. The account switcher is for local demos and lets anyone with browser access to the demo choose any role.
 
-Run the HTTP tests with `python3 -m unittest discover -s tests`.
+Assignments and reopened repairs get a 48-hour deadline. The manager and assigned technician see the due time in UTC and an **Overdue** flag when active work passes it. Existing active repairs get their first deadline when the updated app starts.
+
+Run the HTTP tests with `python3 -m unittest discover -s tests`. The GitHub Actions workflow runs the same suite on pushes and pull requests with Python 3.10 and 3.13.
 
 ## First-release scope
 
@@ -43,10 +45,10 @@ A **report** is a resident's record of the problem. An **incident** is the share
 3. The technician accepts the job and records the repair. All three residents see the updated status on their own reports.
 4. A resident reports that the leak has returned. The incident reopens and the timeline still shows the earlier repair.
 
-The release will include a seeded building and demo accounts so reviewers can repeat this workflow. Automated checks will cover access to private reports, preservation of original reports when they are linked, and preservation of repair history on reopening. An automated overdue check will flag assigned work that passes its due date.
+The release will include a seeded building and demo accounts so reviewers can repeat this workflow. Automated checks will cover access to private reports, preservation of original reports when they are linked, and preservation of repair history on reopening. The manager dashboard flags active work that passes its due date.
 
 ## Project status
 
-The local prototype supports reports with optional photos, shared incidents, technician assignment and acceptance, repair completion with notes and an optional photo, and reopening with a repair history. Overdue checks, and the submission release are planned.
+The local prototype supports reports with optional photos, shared incidents, technician assignment and acceptance, repair completion with notes and an optional photo, and reopening with a repair history. The manager and technician views flag overdue work. The submission release is planned.
 
 Repair Desk is being built as a solo entry for the Build with Codex 1-Month Build Challenge. The submission will include this repository's commit history, [AGENTS.md](AGENTS.md), a runnable release or live demo, and a Codex Evidence Pack. The pack will map the official lifecycle stages to actual work and record model and reasoning-effort choices with verification results.
