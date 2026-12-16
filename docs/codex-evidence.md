@@ -58,3 +58,13 @@
 - **Change** · [Deadline handling](../app.py), [HTTP tests](../tests/test_reports.py), and [CI workflow](../.github/workflows/test.yml).
 - **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
 - **Official lifecycle stage** · Pending confirmation from workshop materials.
+
+## 2026-12-16 · Seeded reviewer demo
+
+- **Prompt** · “ok continue”. The project plan called for a seeded demo and regression testing after overdue tracking and CI.
+- **Codex use** · Added the demo entry point, populated synthetic cases, and verified the running app over HTTP.
+- **Decision** · Give every demo launch a fresh temporary SQLite database. Seed two unlinked reports for the same issue, an overdue job, and a completed repair ready to reopen.
+- **Verification** · All eight HTTP tests passed. A separate smoke check of the running demo verified that the manager sees both duplicate reports and the overdue flag, Noor sees her assigned work, and Dev can reopen his repaired incident while Maya cannot see that report.
+- **Change** · [Demo data and startup](../app.py) and [reviewer walkthrough](../README.md).
+- **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
+- **Official lifecycle stage** · Pending confirmation from workshop materials.

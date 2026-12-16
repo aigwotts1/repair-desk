@@ -2,23 +2,22 @@
 
 Repair Desk is a full-stack prototype for reporting and coordinating maintenance in a single apartment building. When several residents report the same leak, the building manager can coordinate one repair while each resident keeps their own report and can see the shared repair status.
 
-## Run the reporting prototype
+## Run the demo
 
 Use Python 3.10 or later. The prototype uses the Python standard library and stores reports in a local SQLite database.
 
 ```sh
-python3 app.py
+python3 app.py --demo
 ```
 
 Keep the terminal running and open [the local demo](http://127.0.0.1:8000).
 
-1. Submit a sample report as **Maya Rao** and another as **Dev Shah**. Use the same location and different descriptions.
-2. Switch to **Ana Lewis**. On one report, select **Create a new incident** and click **Link report**.
-3. On the other report, select that incident and click **Link report**.
-4. In **Repair incidents**, assign the shared incident to **Sam Patel**.
-5. Switch to **Sam Patel**, click **Accept repair**, enter repair notes, and click **Mark repaired**.
-6. Switch to each resident. Their own report now shows the same incident number and **Repaired** status. The technician and manager can see the repair notes.
-7. As either linked resident, click **Reopen incident**. Both linked reports show **Reopened**, and Sam can accept the follow-up. The manager and Sam can see the earlier repair and reopening in **Repair history**.
+1. Choose **Ana Lewis**. In **Building reports**, find the two **East stairwell** reports. Create an incident from one and link the other to that same incident.
+2. In **Repair incidents**, assign the stairwell incident to **Sam Patel**. **Noor Ali** already has an overdue **Laundry room** repair in the same list.
+3. Switch to **Sam Patel**, accept the stairwell repair, add notes, and mark it repaired. Switch to **Maya Rao** or **Dev Shah** to see the shared **Repaired** status on their own report.
+4. As either linked resident, click **Reopen incident** on the stairwell report. Sam can accept the follow-up, and the earlier notes stay in **Repair history**. To try reopening immediately, choose **Dev Shah** and use the already repaired **Courtyard gate** report.
+
+Each `--demo` launch starts with fresh sample data in a temporary database. Run `python3 app.py` without the flag to use the persistent local database, or pass `--database PATH` to choose another file.
 
 Residents can attach one JPEG or PNG up to 2 MiB to a report. Only the author and manager can open it. Technicians can attach one photo to each completed repair. The manager and assigned technician can open it from the repair history, including after reopening.
 
@@ -37,15 +36,6 @@ Run the HTTP tests with `python3 -m unittest discover -s tests`. The GitHub Acti
 | Technician | View assigned incidents, accept work, and record what was repaired with an optional photo. |
 
 A **report** is a resident's record of the problem. An **incident** is the shared record of the work. Linking reports preserves each original report. Residents can see the repair status from their own report while other residents' contact details, descriptions, and report photos stay private. Reopening an incident adds a timeline entry and preserves the previous repair.
-
-## Demo for the first release
-
-1. Three residents independently report a leak near the same stairwell.
-2. The manager links their reports to one incident and assigns a technician.
-3. The technician accepts the job and records the repair. All three residents see the updated status on their own reports.
-4. A resident reports that the leak has returned. The incident reopens and the timeline still shows the earlier repair.
-
-The release will include a seeded building and demo accounts so reviewers can repeat this workflow. Automated checks will cover access to private reports, preservation of original reports when they are linked, and preservation of repair history on reopening. The manager dashboard flags active work that passes its due date.
 
 ## Project status
 

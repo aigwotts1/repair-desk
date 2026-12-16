@@ -1,6 +1,6 @@
 """Local Repair Desk prototype with synthetic demo accounts."""
 import argparse
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from email import policy
 from email.parser import BytesParser
@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import secrets
 import sqlite3
+from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs
 
 
@@ -90,7 +91,40 @@ def connect(database):
     return connection
 
 
-def create_server(database, port):
+def seed_demo(connection):
+    """Create a reviewable set of cases in the empty demo database."""
+    connection.executemany(
+        "INSERT INTO reports (id, resident, location, description) VALUES (?, ?, ?, ?)",
+        [
+            (1, "maya", "East stairwell", "Water is dripping onto the second-floor landing."),
+            (2, "dev", "East stairwell", "A puddle is spreading across the second-floor landing."),
+            (3, "maya", "Laundry room", "The ceiling light stopped working."),
+            (4, "dev", "Courtyard gate", "The gate latch sticks when closing."),
+        ],
+    )
+    connection.executemany(
+        "INSERT INTO incidents (id, status) VALUES (?, ?)",
+        [(1, "In progress"), (2, "Repaired")],
+    )
+    connection.executemany(
+        "INSERT INTO incident_reports (report_id, incident_id) VALUES (?, ?)",
+        [(3, 1), (4, 2)],
+    )
+    connection.executemany(
+        "INSERT INTO incident_assignments (incident_id, technician) VALUES (?, ?)",
+        [(1, "noor"), (2, "sam")],
+    )
+    connection.execute("""
+        INSERT INTO incident_deadlines (incident_id, due_at)
+        VALUES (1, datetime('now', '-2 hours'))
+    """)
+    connection.execute("""
+        INSERT INTO repairs (incident_id, technician, notes, created_at)
+        VALUES (2, 'sam', 'Aligned the gate latch and checked that the gate closes.', datetime('now', '-1 day'))
+    """)
+
+
+def create_server(database, port, *, demo=False):
     with closing(connect(database)) as connection, connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS reports (
@@ -160,6 +194,8 @@ def create_server(database, port):
             SELECT id, datetime('now', '+48 hours') FROM incidents
             WHERE status IN ('Assigned', 'In progress', 'Reopened')
         """)
+        if demo:
+            seed_demo(connection)
     server = HTTPServer(("127.0.0.1", port), RepairDesk)
     server.database = database
     server.sessions = {}
@@ -622,11 +658,16 @@ class RepairDesk(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--database", type=Path, default=Path("repair-desk.sqlite3"))
+    storage = parser.add_mutually_exclusive_group()
+    storage.add_argument("--database", type=Path, default=Path("repair-desk.sqlite3"))
+    storage.add_argument("--demo", action="store_true", help="Start with fresh sample data in temporary storage")
     args = parser.parse_args()
-    with create_server(args.database, args.port) as server:
-        print(f"Repair Desk is running at http://127.0.0.1:{server.server_port}", flush=True)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+    directory = TemporaryDirectory(prefix="repair-desk-") if args.demo else nullcontext()
+    with directory as temporary_path:
+        database = Path(temporary_path) / "demo.sqlite3" if args.demo else args.database
+        with create_server(database, args.port, demo=args.demo) as server:
+            print(f"Repair Desk is running at http://127.0.0.1:{server.server_port}", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
