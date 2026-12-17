@@ -68,3 +68,13 @@
 - **Change** · [Demo data and startup](../app.py) and [reviewer walkthrough](../README.md).
 - **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
 - **Official lifecycle stage** · Pending confirmation from workshop materials.
+
+## 2026-12-17 · Runnable reviewer release
+
+- **Prompt** · “next”. The project plan identified a runnable release after the seeded reviewer demo.
+- **Codex use** · Prepared the release instructions and packaged the tracked source as a versioned ZIP.
+- **Decision** · Ship the local seeded demo as source. It runs with the Python standard library, and the archive includes the walkthrough, evidence log, and tests.
+- **Release verification** · Reproduce with `python3 -m unittest discover -s tests` from the extracted project folder. The demo entry point is `python3 app.py --demo`.
+- **Change** · [Reviewer instructions](../README.md) and [HTTP tests](../tests/test_reports.py).
+- **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
+- **Official lifecycle stage** · Pending confirmation from workshop materials.

@@ -4,7 +4,7 @@ Repair Desk is a full-stack prototype for reporting and coordinating maintenance
 
 ## Run the demo
 
-Use Python 3.10 or later. The prototype uses the Python standard library and stores reports in a local SQLite database.
+Extract the release archive or clone this repository. In the project folder, run the command below with Python 3.10 or later. Repair Desk uses the Python standard library and SQLite, so there are no packages to install.
 
 ```sh
 python3 app.py --demo
@@ -39,6 +39,6 @@ A **report** is a resident's record of the problem. An **incident** is the share
 
 ## Project status
 
-The local prototype supports reports with optional photos, shared incidents, technician assignment and acceptance, repair completion with notes and an optional photo, and reopening with a repair history. The manager and technician views flag overdue work. The submission release is planned.
+The local prototype supports reports with optional photos, shared incidents, technician assignment and acceptance, repair completion with notes and an optional photo, and reopening with a repair history. The manager and technician views flag overdue work. The runnable release uses the seeded demo described above.
 
 Repair Desk is being built as a solo entry for the Build with Codex 1-Month Build Challenge. The submission will include this repository's commit history, [AGENTS.md](AGENTS.md), a runnable release or live demo, and a Codex Evidence Pack. The pack will map the official lifecycle stages to actual work and record model and reasoning-effort choices with verification results.
