@@ -41,4 +41,4 @@ A **report** is a resident's record of the problem. An **incident** is the share
 
 The local prototype supports reports with optional photos, shared incidents, technician assignment and acceptance, repair completion with notes and an optional photo, and reopening with a repair history. The manager and technician views flag overdue work. The runnable release uses the seeded demo described above.
 
-Repair Desk is being built as a solo entry for the Build with Codex 1-Month Build Challenge. The submission will include this repository's commit history, [AGENTS.md](AGENTS.md), a runnable release or live demo, and a Codex Evidence Pack. The pack will map the official lifecycle stages to actual work and record model and reasoning-effort choices with verification results.
+Repair Desk is being built as a solo entry for the Build with Codex 1-Month Build Challenge. The submission will include this repository's commit history, [AGENTS.md](AGENTS.md), a runnable release or live demo, and the [Codex Evidence Pack](docs/codex-evidence.md). The pack will map the official lifecycle stages to actual work and record model and reasoning-effort choices with verification results.

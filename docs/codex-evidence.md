@@ -1,5 +1,32 @@
 # Codex Evidence Pack
 
+## Reviewer guide
+
+Repair Desk coordinates one repair when several residents report the same issue. The manager links separate reports to a shared incident, the technician records the repair, and residents can reopen it while the earlier notes stay in the timeline.
+
+### Evidence by judging criterion
+
+| Criterion | Evidence to review |
+| --- | --- |
+| Lifecycle coverage and depth (30) | [Project scope and rules](https://github.com/aigwotts1/repair-desk/commit/77b4462), the dated build log below, [release verification](https://github.com/aigwotts1/repair-desk/commit/40e90e2), and [CI configuration](../.github/workflows/test.yml). |
+| Codex capability use and fit (25) | The dated log records how Codex turned the scope into repository rules, implemented role-specific workflows, and verified behavior through HTTP tests and an extracted release. |
+| Model and reasoning-effort discipline (20) | The dated log records where the exact settings were unavailable. Add the actual settings and rationale from the original chats if they can be verified. |
+| Working result and engineering craft (15) | [Run the seeded demo](../README.md#run-the-demo) and review the [HTTP tests](../tests/test_reports.py) for role isolation, photos, overdue work, and reopening. |
+| Problem worth solving and originality (10) | [Shared incident linking](https://github.com/aigwotts1/repair-desk/commit/1a3fbc4) and [reopening with repair history](https://github.com/aigwotts1/repair-desk/commit/625c4a0) show how separate resident reports stay connected to one repair. The demo uses synthetic reports. |
+
+### Demo rehearsal
+
+1. Start with `python3 app.py --demo`. As Ana Lewis, show the two East stairwell reports and the overdue Laundry room repair.
+2. Link the two stairwell reports to one incident and assign Sam Patel. Switch to Sam, accept the repair, and mark it repaired with a note.
+3. Switch to either linked resident and reopen the stairwell incident. Return to Ana and show the original repair note followed by the reopening in **Repair history**.
+4. Run `python3 -m unittest discover -s tests`. The extracted release candidate passed all eight tests on Python 3.13.
+
+### Submission checks
+
+- Confirm the official eight stage names from the workshop materials and map them to the dated entries and commits below.
+- Confirm any model and reasoning-effort selections against original chat records.
+- Use an accessible release link for submission. The verified release candidate is currently a local ZIP.
+
 ## 2026-12-09 · Resident reporting prototype
 
 - **Prompt** · “ok continue”. The preceding chat scoped the next slice to a resident submitting a maintenance report and a manager seeing it.
