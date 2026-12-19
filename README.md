@@ -10,7 +10,7 @@ Extract the release archive or clone this repository. In the project folder, run
 python3 app.py --demo
 ```
 
-Keep the terminal running and open [the local demo](http://127.0.0.1:8000).
+Keep the terminal running and open [the local demo](http://127.0.0.1:8000). Use **Home** to choose a role and **My dashboard** to return to your current account.
 
 1. Choose **Ana Lewis**. In **Building reports**, find the two **East stairwell** reports. Create an incident from one and link the other to that same incident.
 2. In **Repair incidents**, assign the stairwell incident to **Sam Patel**. **Noor Ali** already has an overdue **Laundry room** repair in the same list.

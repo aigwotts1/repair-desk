@@ -105,3 +105,9 @@ Repair Desk coordinates one repair when several residents report the same issue.
 - **Change** · [Reviewer instructions](../README.md) and [HTTP tests](../tests/test_reports.py).
 - **Model and reasoning effort** · Exact selections were unavailable to the assistant in this session.
 - **Official lifecycle stage** · Pending confirmation from workshop materials.
+
+## Demo navigation redesign
+
+- **Request** · Make the demo easier to use with a Home button, header, footer, and clear role responsibilities.
+- **Change** · Home groups the demo accounts by role. Dashboards identify the active account and provide shortcuts to the sections each role uses.
+- **Verification** · All nine HTTP tests passed, including the new check for Home navigation and returning to the current dashboard.

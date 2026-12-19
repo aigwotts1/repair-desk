@@ -65,20 +65,44 @@ def parse_upload(content_type, body):
     return fields, photo
 
 
+ROLE_DETAILS = {
+    "resident": ("Resident", "Report a problem and follow your repairs."),
+    "manager": ("Building manager", "Review reports, link related issues, and assign repairs."),
+    "technician": ("Technician", "Accept assigned work and record the repair."),
+}
+
 PAGE_STYLE = """
 * { box-sizing: border-box; }
-body { margin: 0; background: #f3f6f3; color: #183029; font: 16px system-ui, sans-serif; }
-header { background: #153b31; color: white; padding: 20px max(24px, calc((100% - 880px)/2)); }
-header a { color: inherit; font-weight: 700; text-decoration: none; }
-main { max-width: 928px; margin: 40px auto; padding: 0 24px; }
-h1 { font-size: clamp(32px, 5vw, 52px); letter-spacing: -.04em; margin: 8px 0 24px; }
-section, article { background: white; border: 1px solid #d8e3dc; border-radius: 12px; padding: 20px; margin: 12px 0; }
-h2, h3 { margin: 0 0 12px; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: #f4f6fa; color: #172339; font: 16px/1.55 system-ui, sans-serif; }
+a { color: #234fc0; }
+header { background: #142340; color: white; }
+.bar, .footer-bar { width: min(100% - 36px, 1080px); margin: auto; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px 0; }
+.brand { font-size: 1.2rem; font-weight: 750; }
+header a { color: white; text-decoration: none; }
+header nav, .page-nav { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+header nav a { padding: 6px 12px; border: 1px solid #7182a4; border-radius: 8px; }
+.identity { color: #dce7ff; font-size: .9rem; }
+main { width: min(100% - 36px, 1080px); margin: 30px auto 50px; flex: 1; }
+.hero { padding: clamp(20px, 4vw, 36px); background: #e9efff; border-radius: 16px; margin-bottom: 24px; }
+h1 { font-size: clamp(1.9rem, 5vw, 3rem); line-height: 1.15; margin: 6px 0 10px; letter-spacing: -.035em; }
+h2, h3 { line-height: 1.25; margin: 0 0 12px; }
+.hero p { margin: 0; }
+.role-label { color: #274886; font-weight: 750; }
+.role-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 16px; align-items: stretch; }
+section, article { background: white; border: 1px solid #dbe2ee; border-radius: 14px; padding: 20px; margin: 12px 0; }
+.role-grid section { margin: 0; }
+.role-grid form + form { margin-top: 9px; }
+.role-grid button { width: 100%; text-align: left; }
+.page-nav { margin: 0 0 24px; }
+.page-nav a, .secondary { display: inline-block; padding: 7px 12px; border: 1px solid #aebce1; border-radius: 8px; background: white; text-decoration: none; font-weight: 650; }
+.region { margin: 28px 0; }
 label { display: block; font-weight: 600; margin: 12px 0; }
-input:not([type=hidden]), textarea, select { display: block; width: 100%; margin-top: 4px; padding: 10px; border: 1px solid #739287; border-radius: 6px; font: inherit; }
-button { background: #17634d; color: white; border: 0; border-radius: 6px; padding: 10px 16px; cursor: pointer; font: inherit; }
-nav form { display: inline-block; margin: 4px 4px 4px 0; }
-small { color: #49645a; }
+input:not([type=hidden]), textarea, select { display: block; max-width: 100%; width: 100%; margin-top: 4px; padding: 10px; border: 1px solid #8b9ab3; border-radius: 8px; color: inherit; background: white; font: inherit; }
+button { background: #234fc0; color: white; border: 0; border-radius: 8px; padding: 9px 15px; cursor: pointer; font: inherit; font-weight: 650; }
+button:hover { background: #173b96; }
+:focus-visible { outline: 3px solid #5179ed; outline-offset: 3px; }
+small, footer { color: #485a73; }
+footer { background: white; border-top: 1px solid #dbe2ee; }
 .description { white-space: pre-wrap; overflow-wrap: anywhere; }
 .error { color: #a02121; }
 """
@@ -210,10 +234,20 @@ class RepairDesk(BaseHTTPRequestHandler):
         return token, self.server.sessions.get(token)
 
     def send_page(self, content, status=200, cookie=None):
+        _, session = self.session()
+        account = ACCOUNTS.get(session[0]) if session else None
+        identity = ""
+        dashboard = ""
+        if account:
+            identity = f'<span class="identity">{account.name} · {ROLE_DETAILS[account.role][0]}</span>'
+            dashboard = '<a href="/">My dashboard</a>'
         page = f"""<!doctype html><html lang="en"><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Repair Desk</title><style>{PAGE_STYLE}</style>
-        <body><header><a href="/">Repair Desk</a></header><main>{content}</main></body></html>"""
+        <body><header><div class="bar"><a class="brand" href="/home">Repair Desk</a>
+        <nav aria-label="Main navigation"><a href="/home">Home</a>{dashboard}{identity}</nav></div></header>
+        <main>{content}</main><footer><div class="footer-bar"><span>Repair Desk · Local demo</span>
+        <a href="/home">Choose a demo account</a></div></footer></body></html>"""
         data = page.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -235,10 +269,10 @@ class RepairDesk(BaseHTTPRequestHandler):
         if self.path.startswith(("/photos/reports/", "/photos/repairs/")):
             self.serve_photo()
             return
-        if self.path != "/":
+        if self.path not in ("/", "/home"):
             self.send_error(404)
             return
-        self.dashboard()
+        self.dashboard(show_home=self.path == "/home")
 
     def serve_photo(self):
         _, _, kind, photo_id = self.path.split("/", 3)
@@ -274,7 +308,7 @@ class RepairDesk(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(photo["data"])
 
-    def dashboard(self, error="", location="", description="", status=200):
+    def dashboard(self, error="", location="", description="", status=200, show_home=False):
         token, session = self.session()
         cookie = None
         if session is None:
@@ -283,28 +317,32 @@ class RepairDesk(BaseHTTPRequestHandler):
             self.server.sessions[token] = session
         account_id, csrf = session
         account = ACCOUNTS.get(account_id)
-        switcher = "".join(
-            f"""<form method="post" action="/session">
-            <input type="hidden" name="csrf" value="{csrf}">
-            <button name="account" value="{key}">{value.name} · {value.role}</button></form>"""
-            for key, value in ACCOUNTS.items() if key != account_id
-        )
-        if account is None:
-            self.send_page(f"<h1>Building maintenance</h1><p>Choose a demo account.</p><nav>{switcher}</nav>", cookie=cookie)
+        if account is None or show_home:
+            role_cards = []
+            for role, (title, description) in ROLE_DETAILS.items():
+                choices = "".join(
+                    f"""<form method="post" action="/session">
+                    <input type="hidden" name="csrf" value="{csrf}">
+                    <button name="account" value="{key}">Continue as {person.name}</button></form>"""
+                    for key, person in ACCOUNTS.items() if person.role == role
+                )
+                role_cards.append(f"<section><h2>{title}</h2><p>{description}</p>{choices}</section>")
+            self.send_page("""<div class="hero"><h1>Building maintenance</h1>
+                <p>Choose a demo account.</p></div><div class="role-grid">"""
+                + "".join(role_cards) + "</div>", cookie=cookie)
             return
 
+        role_title, role_description = ROLE_DETAILS[account.role]
+        hero = f'<div class="hero"><span class="role-label">{role_title}</span>{{heading}}<p>{role_description}</p></div>'
         if account.role == "technician":
-            jobs = self.work_orders(csrf, account_id)
-            self.send_page(f"""<p>Signed in as {account.name} · {account.role}</p>
-                <h1>Assigned repairs</h1>{jobs}
-                <nav aria-label="Switch demo account">{switcher}</nav>""")
+            self.send_page(hero.format(heading="<h1>Assigned repairs</h1>") + self.work_orders(csrf, account_id))
             return
 
         is_resident = account.role == "resident"
         form = ""
         message = f'<p class="error" role="alert">{escape(error)}</p>' if error else ""
         if is_resident:
-            form = f"""<section><h2>Report a problem</h2>
+            form = f"""<section id="new-report"><h2>Report a problem</h2>
               <form method="post" action="/reports" enctype="multipart/form-data">
                 <input type="hidden" name="csrf" value="{csrf}">
                 <label>Location<input name="location" maxlength="120" required value="{escape(location)}"></label>
@@ -371,11 +409,23 @@ class RepairDesk(BaseHTTPRequestHandler):
             cards.append(f"""<article><h3>{escape(report['location'])}</h3>
               <small>Report #{report['id']}{reporter} · {report['created_at']} UTC</small>
               <p class="description">{escape(report['description'])}</p>{photo_link}{repair}</article>""")
-        heading = "My reports" if is_resident else "Building reports"
+        if is_resident:
+            heading = "Resident dashboard"
+            navigation = '<a href="#new-report">Report a problem</a><a href="#reports">My reports</a>'
+            reports_title = "My reports"
+            jobs = ""
+        else:
+            heading = "Manager dashboard"
+            navigation = '<a href="#reports">Building reports</a><a href="#incidents">Repair incidents</a>'
+            reports_title = "Building reports"
+            jobs = f'<div class="region" id="incidents">{self.work_orders(csrf)}</div>'
         results = "".join(cards) or "<p>No reports yet.</p>"
-        jobs = "" if is_resident else self.work_orders(csrf)
-        self.send_page(f"""<p>Signed in as {account.name} · {account.role}</p><h1>{heading}</h1>
-            {message}{form}{jobs}{results}<nav aria-label="Switch demo account">{switcher}</nav>""", status)
+        self.send_page(
+            hero.format(heading=f"<h1>{heading}</h1>") +
+            f'<nav class="page-nav" aria-label="Dashboard sections">{navigation}</nav>'
+            f'{message}{form}<div class="region" id="reports"><h2>{reports_title}</h2>{results}</div>{jobs}',
+            status,
+        )
 
     def work_orders(self, csrf, technician=None):
         query = """
@@ -453,7 +503,7 @@ class RepairDesk(BaseHTTPRequestHandler):
             cards.append(f"""<article><h3>Incident #{job_id}</h3>
                 <p>{escape(job["location"])} · {escape(status)}{name}</p>{deadline}{history}{content}</article>""")
         if technician is None:
-            return "<h2>Repair incidents</h2>" + "".join(cards) if cards else ""
+            return "<h2>Repair incidents</h2>" + ("".join(cards) or "<p>No incidents yet.</p>")
         return "".join(cards) or "<p>No assigned repairs yet.</p>"
 
     def do_POST(self):

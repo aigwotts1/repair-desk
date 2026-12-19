@@ -34,10 +34,22 @@ class ReportingWorkflow(unittest.TestCase):
             return response.read().decode("utf-8")
 
     def csrf(self):
-        return re.search(r'name="csrf" value="([^"]+)"', self.request()).group(1)
+        return re.search(r'name="csrf" value="([^"]+)"', self.request("/home")).group(1)
 
     def select_account(self, account):
         return self.request("/session", {"account": account, "csrf": self.csrf()})
+
+    def test_home_lists_roles_and_keeps_current_dashboard_available(self):
+        home = self.request()
+        for role in ("Resident", "Building manager", "Technician"):
+            self.assertIn(f"<h2>{role}</h2>", home)
+        dashboard = self.select_account("manager")
+        self.assertIn('<a href="/home">Home</a>', dashboard)
+        self.assertIn("Ana Lewis · Building manager", dashboard)
+        self.assertIn('href="#reports"', dashboard)
+        self.assertIn('href="#incidents"', dashboard)
+        self.assertIn('<a href="/">My dashboard</a>', self.request("/home"))
+        self.assertIn("Manager dashboard", self.request())
 
     def test_resident_report_visible_to_author_and_manager_only(self):
         self.select_account("maya")
