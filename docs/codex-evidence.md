@@ -25,7 +25,7 @@ Repair Desk coordinates one repair when several residents report the same issue.
 
 - Confirm the official eight stage names from the workshop materials and map them to the dated entries and commits below.
 - Confirm any model and reasoning-effort selections against original chat records.
-- Use an accessible release link for submission. The verified release candidate is currently a local ZIP.
+- The [v1.0.0 reviewer ZIP](https://github.com/aigwotts1/repair-desk/archive/refs/tags/v1.0.0.zip) is public. All nine HTTP tests passed from an extracted copy of that download.
 
 ## 2026-12-09 · Resident reporting prototype
 

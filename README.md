@@ -4,7 +4,7 @@ Repair Desk is a full-stack prototype for reporting and coordinating maintenance
 
 ## Run the demo
 
-Extract the release archive or clone this repository. In the project folder, run the command below with Python 3.10 or later. Repair Desk uses the Python standard library and SQLite, so there are no packages to install.
+Extract the [v1.0.0 release ZIP](https://github.com/aigwotts1/repair-desk/archive/refs/tags/v1.0.0.zip) or clone this repository. In the project folder, run the command below with Python 3.10 or later. Repair Desk uses the Python standard library and SQLite, so there are no packages to install.
 
 ```sh
 python3 app.py --demo
