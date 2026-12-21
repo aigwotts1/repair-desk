@@ -14,18 +14,45 @@ Repair Desk coordinates one repair when several residents report the same issue.
 | Working result and engineering craft (15) | [Run the seeded demo](../README.md#run-the-demo) and review the [HTTP tests](../tests/test_reports.py) for role isolation, photos, overdue work, and reopening. |
 | Problem worth solving and originality (10) | [Shared incident linking](https://github.com/aigwotts1/repair-desk/commit/1a3fbc4) and [reopening with repair history](https://github.com/aigwotts1/repair-desk/commit/625c4a0) show how separate resident reports stay connected to one repair. The demo uses synthetic reports. |
 
+### Lifecycle evidence index
+
+These are working labels for the project activities. The official workshop stage names and order still need confirmation.
+
+| Activity | What the evidence shows | Commit |
+| --- | --- | --- |
+| Understand | Define the duplicate-report problem and one-building scope. | [`77b4462`](https://github.com/aigwotts1/repair-desk/commit/77b4462) |
+| Plan | Capture role permissions and preserve reports as separate records. | [`77b4462`](https://github.com/aigwotts1/repair-desk/commit/77b4462) |
+| Build | Implement resident reporting and shared incident linking. | [`1a3fbc4`](https://github.com/aigwotts1/repair-desk/commit/1a3fbc4) |
+| Refine | Separate the three role dashboards after hands-on feedback. | [`ea2a6bf`](https://github.com/aigwotts1/repair-desk/commit/ea2a6bf) |
+| Test | Exercise reopening, history preservation, and photo access through HTTP. | [`c43323a`](https://github.com/aigwotts1/repair-desk/commit/c43323a) |
+| Review | Rehearse with two duplicate reports, an overdue job, and a repaired issue. | [`b833e4e`](https://github.com/aigwotts1/repair-desk/commit/b833e4e) |
+| Release | Verify the source ZIP from a clean extraction and publish the versioned download. | [`4e9cb72`](https://github.com/aigwotts1/repair-desk/commit/4e9cb72) |
+| Automate | Configure the HTTP test matrix on pushes and pull requests. | [`a428742`](https://github.com/aigwotts1/repair-desk/commit/a428742) |
+
 ### Demo rehearsal
 
 1. Start with `python3 app.py --demo`. As Ana Lewis, show the two East stairwell reports and the overdue Laundry room repair.
 2. Link the two stairwell reports to one incident and assign Sam Patel. Switch to Sam, accept the repair, and mark it repaired with a note.
 3. Switch to either linked resident and reopen the stairwell incident. Return to Ana and show the original repair note followed by the reopening in **Repair history**.
-4. Run `python3 -m unittest discover -s tests`. The extracted release candidate passed all eight tests on Python 3.13.
+4. Run `python3 -m unittest discover -s tests`. The public v1.0.0 ZIP passed all nine tests after extraction on Python 3.13.
 
-### Submission checks
+### Copy-ready submission
 
-- Confirm the official eight stage names from the workshop materials and map them to the dated entries and commits below.
-- Confirm any model and reasoning-effort selections against original chat records.
-- The [v1.0.0 reviewer ZIP](https://github.com/aigwotts1/repair-desk/archive/refs/tags/v1.0.0.zip) is public. All nine HTTP tests passed from an extracted copy of that download.
+**Project name** · Repair Desk
+
+**Project summary** · Repair Desk helps apartment residents and building staff coordinate repairs. A manager can link duplicate reports to one incident, assign a technician, and flag overdue work. Residents can follow the repair from their own report and reopen it if the issue returns. The repair timeline preserves earlier work while role-based access protects individual reports and attachments.
+
+**How to review** · Download the ZIP, extract it, and run `python3 app.py --demo` with Python 3.10 or later. Open `http://127.0.0.1:8000/` and choose Ana Lewis for the manager view.
+
+- [Public repository](https://github.com/aigwotts1/repair-desk)
+- [Repository instructions](https://github.com/aigwotts1/repair-desk/blob/main/AGENTS.md)
+- [Runnable v1.0.0 ZIP](https://github.com/aigwotts1/repair-desk/archive/refs/tags/v1.0.0.zip)
+- [Codex Evidence Pack](https://github.com/aigwotts1/repair-desk/blob/main/docs/codex-evidence.md)
+
+### Items to confirm before submission
+
+- Use the workshop materials to confirm the exact stage names and the submission form and deadline. The [public organizer page](https://www.geeksforgeeks.org/build-with-codex) describes the challenge and submission process at a high level.
+- Use the original chat settings or screenshots to verify the model and reasoning effort for each session. The build log records the work and verification. Exact model and effort settings are still unverified.
 
 ## 2026-12-09 · Resident reporting prototype
 
