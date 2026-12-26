@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: repair-desk
+    runtime: python
+    plan: free
+    buildCommand: python -m py_compile app.py
+    startCommand: python app.py --demo --host 0.0.0.0 --port $PORT

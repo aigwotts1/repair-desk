@@ -148,7 +148,7 @@ def seed_demo(connection):
     """)
 
 
-def create_server(database, port, *, demo=False):
+def create_server(database, port, *, demo=False, host="127.0.0.1"):
     with closing(connect(database)) as connection, connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS reports (
@@ -220,8 +220,9 @@ def create_server(database, port, *, demo=False):
         """)
         if demo:
             seed_demo(connection)
-    server = HTTPServer(("127.0.0.1", port), RepairDesk)
+    server = HTTPServer((host, port), RepairDesk)
     server.database = database
+    server.public_demo = host != "127.0.0.1"
     server.sessions = {}
     return server
 
@@ -241,12 +242,13 @@ class RepairDesk(BaseHTTPRequestHandler):
         if account:
             identity = f'<span class="identity">{account.name} · {ROLE_DETAILS[account.role][0]}</span>'
             dashboard = '<a href="/">My dashboard</a>'
+        notice = '<p class="hero">Shared public demo. Use fictional reports and photos only. Changes may reset.</p>' if self.server.public_demo else ""
         page = f"""<!doctype html><html lang="en"><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Repair Desk</title><style>{PAGE_STYLE}</style>
         <body><header><div class="bar"><a class="brand" href="/home">Repair Desk</a>
         <nav aria-label="Main navigation"><a href="/home">Home</a>{dashboard}{identity}</nav></div></header>
-        <main>{content}</main><footer><div class="footer-bar"><span>Repair Desk · Local demo</span>
+        <main>{notice}{content}</main><footer><div class="footer-bar"><span>Repair Desk · Demo</span>
         <a href="/home">Choose a demo account</a></div></footer></body></html>"""
         data = page.encode("utf-8")
         self.send_response(status)
@@ -708,14 +710,17 @@ class RepairDesk(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1", "0.0.0.0"))
     storage = parser.add_mutually_exclusive_group()
     storage.add_argument("--database", type=Path, default=Path("repair-desk.sqlite3"))
     storage.add_argument("--demo", action="store_true", help="Start with fresh sample data in temporary storage")
     args = parser.parse_args()
+    if args.host == "0.0.0.0" and not args.demo:
+        parser.error("Public hosting requires --demo with synthetic temporary data.")
     directory = TemporaryDirectory(prefix="repair-desk-") if args.demo else nullcontext()
     with directory as temporary_path:
         database = Path(temporary_path) / "demo.sqlite3" if args.demo else args.database
-        with create_server(database, args.port, demo=args.demo) as server:
+        with create_server(database, args.port, demo=args.demo, host=args.host) as server:
             print(f"Repair Desk is running at http://127.0.0.1:{server.server_port}", flush=True)
             try:
                 server.serve_forever()
